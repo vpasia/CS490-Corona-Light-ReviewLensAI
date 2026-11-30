@@ -1,10 +1,10 @@
 import { AppError } from '../utils/AppError.js';
 import { buildReviewQaSystemInstruction } from './reviewQaPrompt.js';
+import { GoogleGenAI } from '@google/genai';
 
 const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 const isGemini2 = MODEL.includes('gemini-2');
 
-const URL = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
 export const ANALYSIS_OUTPUT_TOKEN_LIMIT = Number(process.env.GEMINI_OUTPUT_TOKEN_LIMIT) || 4096;
 
 const ANALYSIS_INSTRUCTION = [
@@ -123,7 +123,6 @@ export async function analyzeReviewBatch(
         target = {},
         existingThemes = [],
         apiKey = process.env.GEMINI_API_KEY,
-        fetchImpl = globalThis.fetch,
         timeoutMs = 30000,
     } = {}
 ) {
@@ -135,60 +134,48 @@ export async function analyzeReviewBatch(
         );
     }
 
-    const controller = new AbortController();
-    let timer;
-    const timeout = new Promise((_, reject) => {
-        timer = setTimeout(() => {
-            controller.abort();
-            reject(new Error('Gemini analysis timed out.'));
-        }, timeoutMs);
+    const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+            timeout: timeoutMs
+        }
     });
 
     try {
-        const response = await Promise.race([
-            fetchImpl(URL, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'x-goog-api-key': apiKey,
-                },
-                body: JSON.stringify({
-                    ...buildReviewAnalysisInput(
-                        target,
-                        question,
-                        JSON.parse(evidence),
-                        existingThemes
-                    ),
-                    generationConfig: {
-                        responseMimeType: 'application/json',
-                        responseJsonSchema: RESPONSE_SCHEMA,
-                        maxOutputTokens: ANALYSIS_OUTPUT_TOKEN_LIMIT,
-                        ...(!isGemini2 && { thinkingConfig: { thinkingLevel: "LOW" } })
-                    },
-                }),
-                signal: controller.signal,
-                redirect: 'error',
-            }),
-            timeout,
-        ]);
-        if (!response.ok) throw new Error('Gemini analysis failed.');
-        const payload = await Promise.race([response.json(), timeout]);
-        const candidate = payload?.candidates?.[0];
-        if (candidate?.finishReason !== 'STOP')
+        const response = await ai.models.generateContent({
+            model: MODEL,
+            contents: [{ role: 'user', parts: [{ text: JSON.stringify(buildReviewAnalysisInput(target, question, JSON.parse(evidence), existingThemes)) }] }],
+            config: {
+                responseMimeType: 'application/json',
+                responseJsonSchema: RESPONSE_SCHEMA,
+                maxOutputTokens: ANALYSIS_OUTPUT_TOKEN_LIMIT,
+                ...(!isGemini2 && {
+                    thinkingConfig: { thinkingLevel: 'LOW' }
+                })
+            }
+        })
+
+        const candidate = response.candidates?.[0];
+
+        if (candidate?.finishReason !== 'STOP') {
             throw new Error('Incomplete Gemini analysis.');
-        const text = candidate.content?.parts?.[0]?.text;
-        if (typeof text !== 'string')
+        }
+
+        const text = response.text;
+
+        if (typeof text !== 'string') {
             throw new Error('Missing Gemini analysis.');
+        }
+
         const result = JSON.parse(text);
-        if (
-            typeof result?.outOfScope !== 'boolean' ||
-            !Array.isArray(result.reviews)
-        )
+
+        if (typeof result?.outOfScope !== 'boolean' || !Array.isArray(result.reviews)) {
             throw new Error('Invalid Gemini analysis.');
+        }
+
         return result;
-    } catch {
+    } catch (error) {
+        console.error(error);
         throw providerError();
-    } finally {
-        clearTimeout(timer);
-    }
+    } 
 }

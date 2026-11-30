@@ -14,7 +14,11 @@
     "jest": {
         "collectCoverage": true,
         "coverageDirectory": "coverage",
-        "coverageReporters": ["text", "html", "lcov"],
+        "coverageReporters": [
+            "text",
+            "html",
+            "lcov"
+        ],
         "collectCoverageFrom": [
             "src/**/*.js",
             "!src/**/*.test.js",
@@ -33,6 +37,7 @@
     "type": "module",
     "dependencies": {
         "@eslint/js": "^10.0.1",
+        "@google/genai": "^3.6.1",
         "cors": "^2.8.6",
         "cross-env": "^10.1.0",
         "eslint": "^10.14.0",
