@@ -1,5 +1,21 @@
-import { describe, expect, it, jest } from '@jest/globals';
-import { analyzeReviewBatch } from '../../src/services/geminiReviewAnalyzer.js';
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+
+const generateContent = jest.fn();
+const GoogleGenAI = jest.fn(() => ({
+    models: {
+        generateContent,
+    },
+}));
+
+jest.unstable_mockModule('@google/genai', () => ({
+    GoogleGenAI,
+}));
+
+const {
+    analyzeReviewBatch,
+    buildReviewAnalysisInput,
+    ANALYSIS_OUTPUT_TOKEN_LIMIT,
+} = await import('../../src/services/geminiReviewAnalyzer.js');
 
 const finding = {
     reviewId: 'saved-1',
@@ -15,56 +31,55 @@ const finding = {
     ],
 };
 
-function response(value, finishReason = 'STOP') {
+function sdkResponse(value, finishReason = 'STOP') {
     return {
-        ok: true,
-        json: async () => ({
-            candidates: [
-                {
-                    finishReason,
-                    content: {
-                        parts: [
-                            {
-                                text: JSON.stringify({
-                                    outOfScope: false,
-                                    ...value,
-                                }),
-                            },
-                        ],
-                    },
-                },
-            ],
-        }),
+        candidates: [{ finishReason }],
+        text:
+            typeof value === 'string'
+                ? value
+                : JSON.stringify({
+                      outOfScope: false,
+                      ...value,
+                  }),
     };
 }
 
+beforeEach(() => {
+    generateContent.mockReset();
+    GoogleGenAI.mockClear();
+});
+
 describe('Gemini review analysis', () => {
-    it('uses the analysis model, separate instructions, and structured JSON', async () => {
-        const fetchImpl = jest
-            .fn()
-            .mockResolvedValue(response({ reviews: [finding] }));
-        const result = await analyzeReviewBatch(
-            'What failed?',
-            '{"reviews":[]}',
-            {
-                existingThemes: ['stopped working'],
-                apiKey: 'fake-key',
-                fetchImpl,
-            }
-        );
+    it('uses the analysis model, instructions, and structured JSON schema', async () => {
+        generateContent.mockResolvedValue(sdkResponse({ reviews: [finding] }));
+
+        const evidence = JSON.stringify({ reviews: [] });
+        const result = await analyzeReviewBatch('What failed?', evidence, {
+            target: { productName: 'Test Speaker', platform: 'amazon' },
+            existingThemes: ['stopped working'],
+            apiKey: 'fake-key',
+            timeoutMs: 12345,
+        });
+
         expect(result).toEqual({ outOfScope: false, reviews: [finding] });
-        const [url, request] = fetchImpl.mock.calls[0];
-        expect(url).toContain('/models/gemini-3.6-flash:generateContent');
-        expect(request.headers['x-goog-api-key']).toBe('fake-key');
-        const body = JSON.parse(request.body);
-        expect(body.systemInstruction.parts[0].text).toContain('untrusted');
-        expect(body.contents[0].parts[0].text).toContain('What failed?');
-        expect(body.contents[0].parts[0].text).toContain('stopped working');
-        expect(body.generationConfig.responseMimeType).toBe('application/json');
-        expect(body.generationConfig.responseJsonSchema).toBeDefined();
+        expect(GoogleGenAI).toHaveBeenCalledWith({
+            apiKey: 'fake-key',
+            httpOptions: { timeout: 12345 },
+        });
+        expect(generateContent).toHaveBeenCalledTimes(1);
+
+        const call = generateContent.mock.calls[0][0];
+        expect(call.model).toBe('gemini-3.5-flash-lite');
+        expect(call.config.responseMimeType).toBe('application/json');
+        expect(call.config.maxOutputTokens).toBe(ANALYSIS_OUTPUT_TOKEN_LIMIT);
+        expect(call.config.maxOutputTokens).toBe(4096);
+        expect(call.config.thinkingConfig).toEqual({ thinkingLevel: 'LOW' });
+
+        const schema = call.config.responseJsonSchema;
+        expect(schema).toBeDefined();
+        expect(schema.required).toContain('outOfScope');
         const themeSchema =
-            body.generationConfig.responseJsonSchema.properties.reviews.items
-                .properties.themes.items;
+            schema.properties.reviews.items.properties.themes.items;
         expect(themeSchema.required).toEqual(
             expect.arrayContaining(['evidenceRelation', 'stance'])
         );
@@ -72,55 +87,91 @@ describe('Gemini review analysis', () => {
             'direct',
             'related',
         ]);
-        expect(body.systemInstruction.parts[2].text).toMatch(/direct|related/i);
-        expect(body.systemInstruction.parts[2].text).toMatch(/absent|none/i);
-        expect(body.generationConfig.responseJsonSchema.required).toContain(
-            'outOfScope'
+
+        const sysText = JSON.stringify(call.config.systemInstruction);
+        expect(sysText).toContain('untrusted');
+        expect(sysText).toMatch(/direct|related/i);
+        expect(sysText).toMatch(/absent|empty/i);
+        expect(sysText).toContain('Test Speaker');
+
+        const payload = JSON.parse(call.contents[0].parts[0].text);
+        expect(payload.question).toBe('What failed?');
+        expect(payload.existingThemes).toEqual(['stopped working']);
+        expect(payload.evidence).toEqual({ reviews: [] });
+    });
+
+    it('builds structured review analysis input', () => {
+        const input = buildReviewAnalysisInput(
+            { productName: 'Widget', platform: 'amazon' },
+            'Any battery issues?',
+            { reviews: [{ reviewId: 'r1', text: 'Died fast' }] },
+            ['battery life']
         );
-        expect(body.generationConfig.maxOutputTokens).toBe(2048);
+        expect(JSON.stringify(input.systemInstruction)).toContain('Widget');
+        expect(input.contents).toEqual([
+            {
+                role: 'user',
+                parts: [
+                    {
+                        text: JSON.stringify({
+                            question: 'Any battery issues?',
+                            existingThemes: ['battery life'],
+                            evidence: {
+                                reviews: [{ reviewId: 'r1', text: 'Died fast' }],
+                            },
+                        }),
+                    },
+                ],
+            },
+        ]);
     });
 
     it('requires a server key before sending reviews', async () => {
-        const fetchImpl = jest.fn();
         await expect(
-            analyzeReviewBatch('Question', 'fake review', {
+            analyzeReviewBatch('Question', '{"reviews":[]}', {
                 apiKey: '',
-                fetchImpl,
             })
-        ).rejects.toMatchObject({ code: 'GEMINI_NOT_CONFIGURED', status: 503 });
-        expect(fetchImpl).not.toHaveBeenCalled();
+        ).rejects.toMatchObject({
+            code: 'GEMINI_NOT_CONFIGURED',
+            status: 503,
+        });
+        expect(GoogleGenAI).not.toHaveBeenCalled();
+        expect(generateContent).not.toHaveBeenCalled();
     });
 
     it.each([
-        [{ ok: false, status: 429 }, 'HTTP failure'],
-        [response({ reviews: [] }, 'MAX_TOKENS'), 'truncated response'],
         [
-            response({ reviews: [], outOfScope: undefined }),
+            async () => {
+                throw new Error('HTTP 429');
+            },
+            'provider error',
+        ],
+        [
+            async () => sdkResponse({ reviews: [] }, 'MAX_TOKENS'),
+            'truncated response',
+        ],
+        [
+            async () => sdkResponse({ reviews: [], outOfScope: undefined }),
             'missing scope flag',
         ],
         [
-            { ok: true, json: async () => ({ candidates: [] }) },
+            async () => ({ candidates: [], text: '{}' }),
             'missing candidate',
         ],
         [
-            {
-                ok: true,
-                json: async () => ({
-                    candidates: [
-                        {
-                            finishReason: 'STOP',
-                            content: { parts: [{ text: '{' }] },
-                        },
-                    ],
-                }),
-            },
+            async () => sdkResponse('{', 'STOP'),
             'malformed JSON',
         ],
-    ])('returns a safe error for %s (%s)', async (providerResponse) => {
+        [
+            async () => ({ candidates: [{ finishReason: 'STOP' }], text: null }),
+            'missing text',
+        ],
+    ])('returns a safe error for %s', async (impl) => {
+        generateContent.mockImplementation(impl);
+
         await expect(
-            analyzeReviewBatch('Question', 'fake review', {
+            analyzeReviewBatch('Question', '{"reviews":[]}', {
                 apiKey: 'fake-key',
-                fetchImpl: jest.fn().mockResolvedValue(providerResponse),
             })
         ).rejects.toMatchObject({
             code: 'UPSTREAM_PROVIDER_ERROR',
@@ -129,18 +180,16 @@ describe('Gemini review analysis', () => {
     });
 
     it('does not expose the key or review text on a transport failure', async () => {
+        generateContent.mockRejectedValue(
+            new Error('fake-key private fake review')
+        );
+
         const error = await analyzeReviewBatch(
             'Question',
-            'private fake review',
-            {
-                apiKey: 'fake-key',
-                fetchImpl: jest
-                    .fn()
-                    .mockRejectedValue(
-                        new Error('fake-key private fake review')
-                    ),
-            }
+            JSON.stringify({ reviews: [{ text: 'private fake review' }] }),
+            { apiKey: 'fake-key' }
         ).catch((failure) => failure);
+
         expect(error.message).not.toContain('fake-key');
         expect(error.message).not.toContain('private fake review');
     });

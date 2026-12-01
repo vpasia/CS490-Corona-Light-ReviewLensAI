@@ -1,13 +1,12 @@
 import { AppError } from '../utils/AppError.js';
+import { GoogleGenAI } from '@google/genai';
 
 const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
-const COUNT_URL = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:countTokens`;
 
 export async function countGeminiTokens(
     text,
     {
         apiKey = process.env.GEMINI_API_KEY,
-        fetchImpl = globalThis.fetch,
         timeoutMs = 10000,
     } = {}
 ) {
@@ -19,46 +18,31 @@ export async function countGeminiTokens(
         );
     }
 
-    const controller = new AbortController();
-    let timer;
-    const timeout = new Promise((_, reject) => {
-        timer = setTimeout(() => {
-            controller.abort();
-            reject(new Error('Token count timed out.'));
-        }, timeoutMs);
+    const ai = new GoogleGenAI({ 
+        apiKey,
+        httpOptions: {
+            timeout: timeoutMs
+        } 
     });
 
     try {
-        const response = await Promise.race([
-            fetchImpl(COUNT_URL, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'x-goog-api-key': apiKey,
-                },
-                body: JSON.stringify({
-                    contents: [{ role: 'user', parts: [{ text }] }],
-                }),
-                signal: controller.signal,
-                redirect: 'error',
-            }),
-            timeout,
-        ]);
-        if (!response.ok) throw new Error('Gemini token count failed.');
-        const payload = await Promise.race([response.json(), timeout]);
-        if (
-            !Number.isSafeInteger(payload?.totalTokens) ||
-            payload.totalTokens < 0
-        )
+        const response = await ai.models.countTokens({
+            model: MODEL,
+            contents: [{ role: 'user', parts: [{ text }] }],
+        })
+
+        if (!Number.isSafeInteger(response.totalTokens) || response.totalTokens < 0) {
             throw new Error('Invalid Gemini token count.');
-        return payload.totalTokens;
-    } catch {
+        }
+
+        return response.totalTokens;
+    } catch (error) {
+        console.error(error);
+
         throw new AppError(
             502,
             'UPSTREAM_PROVIDER_ERROR',
             'Question analysis is temporarily unavailable. Try again later.'
         );
-    } finally {
-        clearTimeout(timer);
-    }
+    } 
 }

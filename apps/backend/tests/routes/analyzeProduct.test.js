@@ -6,7 +6,7 @@ import { memoryDb } from '../helpers/memoryDb.js';
 let db;
 const verifyIdToken = jest.fn();
 const countGeminiTokens = jest.fn(async (text) => Array.from(text).length);
-const fetchGemini = jest.fn();
+const generateContent = jest.fn();
 
 jest.unstable_mockModule('../../src/config/firebaseAdmin.js', () => ({
     getDb: () => db,
@@ -20,6 +20,13 @@ jest.unstable_mockModule('firebase-admin/firestore', () => ({
 }));
 jest.unstable_mockModule('../../src/services/geminiTokenCounter.js', () => ({
     countGeminiTokens,
+}));
+jest.unstable_mockModule('@google/genai', () => ({
+    GoogleGenAI: jest.fn(() => ({
+        models: {
+            generateContent,
+        },
+    })),
 }));
 
 const { default: app } = await import('../../src/app.js');
@@ -35,17 +42,17 @@ const entityScopeCases = JSON.parse(
 );
 
 function mockAnalysis(result) {
-    fetchGemini.mockResolvedValue({
-        ok: true,
-        json: async () => ({
-            candidates: [
-                {
-                    finishReason: 'STOP',
-                    content: { parts: [{ text: JSON.stringify(result) }] },
-                },
-            ],
-        }),
+    generateContent.mockResolvedValue({
+        candidates: [{ finishReason: 'STOP' }],
+        text: JSON.stringify(result),
     });
+}
+
+function getAnalysisPayload(callIndex = 0) {
+    const call = generateContent.mock.calls[callIndex][0];
+    const systemInstruction = call.config.systemInstruction;
+    const inner = JSON.parse(call.contents[0].parts[0].text);
+    return { call, systemInstruction, inner };
 }
 
 beforeEach(() => {
@@ -53,7 +60,6 @@ beforeEach(() => {
         ...process.env,
         GEMINI_API_KEY: 'test-key',
     });
-    jest.spyOn(globalThis, 'fetch').mockImplementation(fetchGemini);
     const now = Date.now();
     db = memoryDb({
         products: {
@@ -101,7 +107,7 @@ beforeEach(() => {
     });
     verifyIdToken.mockReset();
     countGeminiTokens.mockClear();
-    fetchGemini.mockReset();
+    generateContent.mockReset();
     verifyIdToken.mockImplementation(async (token) => ({
         uid: token === 'owner-token' ? 'owner' : 'other',
     }));
@@ -138,16 +144,16 @@ test('returns a grounded answer for an owned active product', async () => {
         });
     expect(response.status).toBe(200);
     expect(response.body.data.answer).toContain('1 of 1 saved review');
-    expect(fetchGemini).toHaveBeenCalledTimes(1);
-    const [, providerRequest] = fetchGemini.mock.calls[0];
-    const body = JSON.parse(providerRequest.body);
-    expect(body.systemInstruction.parts[0].text).toContain(
+    expect(generateContent).toHaveBeenCalledTimes(1);
+
+    const { systemInstruction, inner } = getAnalysisPayload(0);
+    expect(systemInstruction.parts[0].text).toContain(
         'general-knowledge questions'
     );
-    expect(body.systemInstruction.parts[1].text).toBe(
+    expect(systemInstruction.parts[1].text).toBe(
         'Active target: {"productName":"SoundTrail H1 Headphones","platform":"amazon"}'
     );
-    expect(JSON.parse(body.contents[0].parts[0].text)).toEqual({
+    expect(inner).toEqual({
         question: 'What complaints appeared?',
         existingThemes: [],
         evidence: {
@@ -247,7 +253,7 @@ test.each([
         details: [{ field: 'question' }],
     });
     expect(countGeminiTokens).not.toHaveBeenCalled();
-    expect(fetchGemini).not.toHaveBeenCalled();
+    expect(generateContent).not.toHaveBeenCalled();
 });
 
 test('returns the same 404 for a foreign and missing product without provider access', async () => {
@@ -268,7 +274,7 @@ test('returns the same 404 for a foreign and missing product without provider ac
     expect(foreign.body).toEqual(missing.body);
     expect(collection.mock.calls).toEqual([['products'], ['products']]);
     expect(countGeminiTokens).not.toHaveBeenCalled();
-    expect(fetchGemini).not.toHaveBeenCalled();
+    expect(generateContent).not.toHaveBeenCalled();
 });
 
 test.each(entityScopeCases)(
@@ -283,7 +289,7 @@ test.each(entityScopeCases)(
         } else if (expected_result_kind === 'insufficient_evidence') {
             mockAnalysis({
                 outOfScope: false,
-                reviews: [{ reviewId: 'saved', partIndex: 0, themes: [] }]
+                reviews: [{ reviewId: 'saved', partIndex: 0, themes: [] }],
             });
         }
         const response = await request(app)
@@ -305,23 +311,23 @@ test.each(entityScopeCases)(
                 answer: expect.stringContaining('stopped working'),
             });
         }
-        expect(fetchGemini).toHaveBeenCalledTimes(1);
-        const [, providerRequest] = fetchGemini.mock.calls[0];
-        const body = JSON.parse(providerRequest.body);
-        expect(body.systemInstruction.parts[0].text).toContain(
+        expect(generateContent).toHaveBeenCalledTimes(1);
+
+        const { systemInstruction, inner } = getAnalysisPayload(0);
+        expect(systemInstruction.parts[0].text).toContain(
             'requests about another product, entity, or platform'
         );
-        expect(body.systemInstruction.parts[0].text).toContain(
+        expect(systemInstruction.parts[0].text).toContain(
             'Decline comparisons that require evidence from outside the active dataset.'
         );
-        expect(JSON.parse(body.contents[0].parts[0].text)).toEqual({
+        expect(inner).toEqual({
             question,
             existingThemes: [],
             evidence: {
                 reviews: [{ reviewId: 'saved', rating: 2, text: OWNED_REVIEW }],
             },
         });
-        expect(providerRequest.body).not.toContain(FOREIGN_REVIEW);
+        expect(JSON.stringify(inner)).not.toContain(FOREIGN_REVIEW);
         expect(response.body.data.answer).not.toContain(FOREIGN_REVIEW);
     }
 );
@@ -336,18 +342,18 @@ test('lets the other authenticated owner analyze their own dataset only', async 
         .set('Authorization', 'Bearer other-token')
         .send({ question: 'What complaints appeared?' });
     expect(response.status).toBe(200);
-    expect(fetchGemini).toHaveBeenCalledTimes(1);
-    const [, providerRequest] = fetchGemini.mock.calls[0];
-    const body = JSON.parse(providerRequest.body);
-    expect(body.systemInstruction.parts[1].text).toBe(
+    expect(generateContent).toHaveBeenCalledTimes(1);
+
+    const { systemInstruction, inner } = getAnalysisPayload(0);
+    expect(systemInstruction.parts[1].text).toBe(
         'Active target: {"productName":"SoundTrail H2 Headphones","platform":"amazon"}'
     );
-    expect(JSON.parse(body.contents[0].parts[0].text).evidence).toEqual({
+    expect(inner.evidence).toEqual({
         reviews: [
             { reviewId: 'foreign-review', rating: 3, text: FOREIGN_REVIEW },
         ],
     });
-    expect(providerRequest.body).not.toContain(OWNED_REVIEW);
+    expect(JSON.stringify(inner)).not.toContain(OWNED_REVIEW);
 });
 
 test('requires authentication', async () => {
@@ -355,5 +361,5 @@ test('requires authentication', async () => {
         .post('/api/products/owned/analyze')
         .send({ question: 'What happened?' });
     expect(response.status).toBe(401);
-    expect(fetchGemini).not.toHaveBeenCalled();
+    expect(generateContent).not.toHaveBeenCalled();
 });
