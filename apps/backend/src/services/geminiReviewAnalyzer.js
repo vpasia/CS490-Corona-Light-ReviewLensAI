@@ -142,10 +142,12 @@ export async function analyzeReviewBatch(
     });
 
     try {
+        const { systemInstruction, contents } = buildReviewAnalysisInput(target, question, JSON.parse(evidence), existingThemes);
         const response = await ai.models.generateContent({
             model: MODEL,
-            contents: [{ role: 'user', parts: [{ text: JSON.stringify(buildReviewAnalysisInput(target, question, JSON.parse(evidence), existingThemes)) }] }],
+            contents,
             config: {
+                systemInstruction,
                 responseMimeType: 'application/json',
                 responseJsonSchema: RESPONSE_SCHEMA,
                 maxOutputTokens: ANALYSIS_OUTPUT_TOKEN_LIMIT,

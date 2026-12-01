@@ -44,12 +44,6 @@ function sdkResponse(value, finishReason = 'STOP') {
     };
 }
 
-function instructionText(wrappedInput) {
-    return typeof wrappedInput.systemInstruction === 'string'
-        ? wrappedInput.systemInstruction
-        : JSON.stringify(wrappedInput.systemInstruction);
-}
-
 beforeEach(() => {
     generateContent.mockReset();
     GoogleGenAI.mockClear();
@@ -94,14 +88,13 @@ describe('Gemini review analysis', () => {
             'related',
         ]);
 
-        const wrappedInput = JSON.parse(call.contents[0].parts[0].text);
-        const sysText = instructionText(wrappedInput);
+        const sysText = JSON.stringify(call.config.systemInstruction);
         expect(sysText).toContain('untrusted');
         expect(sysText).toMatch(/direct|related/i);
         expect(sysText).toMatch(/absent|empty/i);
         expect(sysText).toContain('Test Speaker');
 
-        const payload = JSON.parse(wrappedInput.contents[0].parts[0].text);
+        const payload = JSON.parse(call.contents[0].parts[0].text);
         expect(payload.question).toBe('What failed?');
         expect(payload.existingThemes).toEqual(['stopped working']);
         expect(payload.evidence).toEqual({ reviews: [] });

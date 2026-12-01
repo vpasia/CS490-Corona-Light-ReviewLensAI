@@ -50,9 +50,9 @@ function mockAnalysis(result) {
 
 function getAnalysisPayload(callIndex = 0) {
     const call = generateContent.mock.calls[callIndex][0];
-    const wrapped = JSON.parse(call.contents[0].parts[0].text);
-    const inner = JSON.parse(wrapped.contents[0].parts[0].text);
-    return { call, wrapped, inner };
+    const systemInstruction = call.config.systemInstruction;
+    const inner = JSON.parse(call.contents[0].parts[0].text);
+    return { call, systemInstruction, inner };
 }
 
 beforeEach(() => {
@@ -146,11 +146,11 @@ test('returns a grounded answer for an owned active product', async () => {
     expect(response.body.data.answer).toContain('1 of 1 saved review');
     expect(generateContent).toHaveBeenCalledTimes(1);
 
-    const { wrapped, inner } = getAnalysisPayload(0);
-    expect(wrapped.systemInstruction.parts[0].text).toContain(
+    const { systemInstruction, inner } = getAnalysisPayload(0);
+    expect(systemInstruction.parts[0].text).toContain(
         'general-knowledge questions'
     );
-    expect(wrapped.systemInstruction.parts[1].text).toBe(
+    expect(systemInstruction.parts[1].text).toBe(
         'Active target: {"productName":"SoundTrail H1 Headphones","platform":"amazon"}'
     );
     expect(inner).toEqual({
@@ -313,11 +313,11 @@ test.each(entityScopeCases)(
         }
         expect(generateContent).toHaveBeenCalledTimes(1);
 
-        const { wrapped, inner } = getAnalysisPayload(0);
-        expect(wrapped.systemInstruction.parts[0].text).toContain(
+        const { systemInstruction, inner } = getAnalysisPayload(0);
+        expect(systemInstruction.parts[0].text).toContain(
             'requests about another product, entity, or platform'
         );
-        expect(wrapped.systemInstruction.parts[0].text).toContain(
+        expect(systemInstruction.parts[0].text).toContain(
             'Decline comparisons that require evidence from outside the active dataset.'
         );
         expect(inner).toEqual({
@@ -344,8 +344,8 @@ test('lets the other authenticated owner analyze their own dataset only', async 
     expect(response.status).toBe(200);
     expect(generateContent).toHaveBeenCalledTimes(1);
 
-    const { wrapped, inner } = getAnalysisPayload(0);
-    expect(wrapped.systemInstruction.parts[1].text).toBe(
+    const { systemInstruction, inner } = getAnalysisPayload(0);
+    expect(systemInstruction.parts[1].text).toBe(
         'Active target: {"productName":"SoundTrail H2 Headphones","platform":"amazon"}'
     );
     expect(inner.evidence).toEqual({
