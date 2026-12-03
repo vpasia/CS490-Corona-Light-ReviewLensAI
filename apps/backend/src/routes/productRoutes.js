@@ -9,15 +9,23 @@ import {
     getProductIngestionRuns,
     removeProduct,
     analyzeProduct,
+    copyProductAnalysis,
 } from '../controllers/productController.js';
 import { validateProductId } from '../middleware/validateProductId.js';
 import { validateProductInput } from '../middleware/validateProductInput.js';
 import { validateIngestionRunId } from '../middleware/validateIngestionRunId.js';
 import { validateQuestion } from '../middleware/validateQuestion.js';
+import { validateCopyName } from '../middleware/validateCopyName.js';
 
 const router = Router();
 router.get('/', getProducts);
 router.post('/', validateProductInput, addProduct);
+router.post(
+    '/:productId/copies',
+    validateProductId,
+    validateCopyName,
+    copyProductAnalysis
+);
 router.get('/:productId', validateProductId, getProduct);
 router.delete('/:productId', validateProductId, removeProduct);
 router.get('/:productId/reviews', validateProductId, getProductReviews);

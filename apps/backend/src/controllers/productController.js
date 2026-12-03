@@ -6,6 +6,7 @@ import {
 import { getOwnedProduct } from '../services/ownership.js';
 import { getReviewDataset } from '../services/reviewService.js';
 import { answerQuestion } from '../services/qaService.js';
+import { copyAnalysis } from '../services/analysisCopyService.js';
 import { importReviews } from '../services/ingestionService.js';
 import {
     getIngestionRun,
@@ -18,6 +19,15 @@ export async function addProduct(req, res) {
         amazonUrl: req.body?.amazonUrl,
     });
     res.status(201).json({ data: { productId } });
+}
+
+export async function copyProductAnalysis(req, res) {
+    const result = await copyAnalysis(
+        req.user.uid,
+        req.params.productId,
+        req.body.name
+    );
+    res.status(201).json({ data: result });
 }
 
 export async function getProduct(req, res) {
