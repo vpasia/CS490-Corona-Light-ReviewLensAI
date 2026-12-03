@@ -5,6 +5,7 @@ import ForgotPasswordPage from '../features/auth/ForgotPasswordPage.jsx';
 import LoginPage from '../features/auth/LoginPage.jsx';
 import RegisterPage from '../features/auth/RegisterPage.jsx';
 import HomePage from '../features/products/HomePage.jsx';
+import AppShell from './AppShell.jsx';
 import ProtectedRoute from './ProtectedRoute.jsx';
 
 const router = createBrowserRouter([
@@ -14,8 +15,13 @@ const router = createBrowserRouter([
   {
     element: <ProtectedRoute />,
     children: [
-      { path: '/', element: <HomePage /> },
-      { path: '/products/:productId/overview', element: <ProductWorkspacePage /> },
+      {
+        element: <AppShell />,
+        children: [
+          { path: '/', element: <HomePage /> },
+          { path: '/products/:productId/overview', element: <ProductWorkspacePage /> },
+        ],
+      },
     ],
   },
   { path: '*', element: <Navigate to="/" replace /> },
