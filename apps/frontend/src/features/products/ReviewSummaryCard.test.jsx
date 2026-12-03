@@ -1,7 +1,13 @@
 import { render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, afterEach, beforeEach, vi } from 'vitest';
 
 import ReviewSummaryCard from './ReviewSummaryCard.jsx';
+import { reviewsToCSV } from './reviewCSV.js';
+
+vi.mock('./reviewCSV.js', () => ({
+  reviewsToCSV: vi.fn(() => '"rating","title","text","reviewerName","sourceReviewId"\n'),
+}));
 
 const reviews = [
   { reviewId: 'r1', text: 'a', rating: 5 },
@@ -50,5 +56,62 @@ describe('ReviewSummaryCard', () => {
     );
 
     expect(screen.getByText('4.3 out of 5')).toBeInTheDocument();
+  });
+});
+
+describe('ReviewSummaryCard CSV export', () => {
+  let createObjectURLSpy;
+  let revokeObjectURLSpy;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    createObjectURLSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:mock-url');
+    revokeObjectURLSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    createObjectURLSpy.mockRestore();
+    revokeObjectURLSpy.mockRestore();
+  });
+
+  it('exports CSV using a slugified productName and revokes the object URL', async () => {
+    const user = userEvent.setup();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    render(
+      <ReviewSummaryCard
+        reviews={reviews}
+        summary={summary}
+        productName="  Echo   Dot 5th Gen  "
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Export Reviews To CSV' }));
+
+    expect(reviewsToCSV).toHaveBeenCalledWith(reviews);
+    expect(createObjectURLSpy).toHaveBeenCalledWith(expect.any(Blob));
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURLSpy).toHaveBeenCalledWith('blob:mock-url');
+
+    clickSpy.mockRestore();
+  });
+  
+  it('falls back to export-reviews.csv when productName is omitted', async () => {
+    const user = userEvent.setup();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const appendChildSpy = vi.spyOn(document.body, 'appendChild');
+
+    render(<ReviewSummaryCard reviews={reviews} summary={summary} />);
+
+    await user.click(screen.getByRole('button', { name: 'Export Reviews To CSV' }));
+
+    const anchor = appendChildSpy.mock.calls.find(
+      ([node]) => node instanceof HTMLAnchorElement,
+    )?.[0];
+    expect(anchor?.getAttribute('download')).toBe('export-reviews.csv');
+    expect(revokeObjectURLSpy).toHaveBeenCalledWith('blob:mock-url');
+
+    clickSpy.mockRestore();
+    appendChildSpy.mockRestore();
   });
 });

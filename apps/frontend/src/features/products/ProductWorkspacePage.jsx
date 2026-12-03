@@ -124,7 +124,7 @@ function ProductWorkspace({ productId }) {
       />
 
       {reviews.status === 'ready' && reviews.datasetStatus === 'ready' && (
-        <ReviewSummaryCard reviews={reviews.reviews} summary={reviews.summary} />
+        <ReviewSummaryCard reviews={reviews.reviews} summary={reviews.summary} productName={product.productName} />
       )}
 
       <SavedReviewsList
