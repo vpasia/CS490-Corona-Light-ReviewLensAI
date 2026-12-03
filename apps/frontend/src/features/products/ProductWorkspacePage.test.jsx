@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/lib/api.js';
 
 import ProductWorkspacePage from './ProductWorkspacePage.jsx';
-import { getProduct, importReviews, listReviews } from './productsApi.js';
+import { copyAnalysis, getProduct, importReviews, listReviews } from './productsApi.js';
 
 vi.mock('@/lib/firebase.js', () => ({ auth: {} }));
 vi.mock('firebase/auth', () => ({ signOut: vi.fn() }));
@@ -38,6 +38,24 @@ function renderWorkspace() {
 }
 
 describe('ProductWorkspacePage', () => {
+  it('saves a ready analysis under a new name and opens the copy', async () => {
+    getProduct.mockImplementation(async (id) => ({
+      ...product,
+      productId: id,
+      productName: id === 'p2' ? 'My copy' : 'Echo Dot',
+    }));
+    listReviews.mockResolvedValue(readyDataset);
+    copyAnalysis.mockResolvedValue({ productId: 'p2' });
+    renderWorkspace();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Save as' }));
+    const input = screen.getByRole('textbox', { name: 'Analysis name' });
+    await user.clear(input);
+    await user.type(input, 'My copy');
+    await user.click(screen.getByRole('button', { name: 'Save copy' }));
+    expect(copyAnalysis).toHaveBeenCalledWith('p1', 'My copy');
+    expect(await screen.findByRole('heading', { name: 'My copy' })).toBeInTheDocument();
+  });
   beforeEach(() => {
     vi.resetAllMocks();
     listReviews.mockResolvedValue(emptyDataset);

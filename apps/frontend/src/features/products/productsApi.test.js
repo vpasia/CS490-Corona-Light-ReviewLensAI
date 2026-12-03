@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { apiRequest } from '../../lib/api.js';
 
-import { askQuestion, listReviews } from './productsApi.js';
+import { askQuestion, copyAnalysis, listReviews } from './productsApi.js';
 
 vi.mock('../../lib/api.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -38,6 +38,17 @@ describe('listReviews', () => {
       reviews: [],
       status: 'notImported',
       summary: null,
+    });
+  });
+});
+
+describe('copyAnalysis', () => {
+  it('posts only the copy name to the selected product', async () => {
+    apiRequest.mockResolvedValue({ data: { productId: 'copy-1' } });
+    await expect(copyAnalysis('source 1', 'My copy')).resolves.toEqual({ productId: 'copy-1' });
+    expect(apiRequest).toHaveBeenCalledWith('/api/products/source%201/copies', {
+      method: 'POST',
+      body: { name: 'My copy' },
     });
   });
 });

@@ -18,6 +18,14 @@ export async function getProduct(productId) {
   return response?.data ?? null;
 }
 
+export async function copyAnalysis(productId, name) {
+  const response = await apiRequest(`/api/products/${encodeURIComponent(productId)}/copies`, {
+    method: 'POST',
+    body: { name },
+  });
+  return response?.data ?? null;
+}
+
 export async function listReviews(productId) {
   const response = await apiRequest(`/api/products/${encodeURIComponent(productId)}/reviews`);
   return {

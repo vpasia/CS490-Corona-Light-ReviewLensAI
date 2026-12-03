@@ -1,8 +1,10 @@
-import { Link, useParams } from 'react-router';
+import { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
 
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Button } from '@/components/ui/button';
 import { ApiError } from '@/lib/api.js';
 
 import AskPanel from './AskPanel.jsx';
@@ -10,6 +12,7 @@ import ImportReviewsPanel from './ImportReviewsPanel.jsx';
 import IngestionStatusCard from './IngestionStatusCard.jsx';
 import ReviewSummaryCard from './ReviewSummaryCard.jsx';
 import SavedReviewsList from './SavedReviewsList.jsx';
+import SaveAsDialog from './SaveAsDialog.jsx';
 import TargetSwitcher from './TargetSwitcher.jsx';
 import { useAskQuestion } from './useAskQuestion.js';
 import { useImportReviews } from './useImportReviews.js';
@@ -29,6 +32,8 @@ function BackLink() {
 }
 
 function ProductWorkspace({ productId }) {
+  const navigate = useNavigate();
+  const [saveAsOpen, setSaveAsOpen] = useState(false);
   const { status, product, error, retry } = useProduct(productId);
   const importer = useImportReviews(productId);
   const reviews = useReviews(productId);
@@ -84,7 +89,14 @@ function ProductWorkspace({ productId }) {
       <BackLink />
 
       <header className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold text-[#1F1F1F]">{product.productName}</h1>
+        <div className="flex items-center justify-between gap-4">
+          <h1 className="text-2xl font-semibold text-[#1F1F1F]">{product.productName}</h1>
+          {reviews.datasetStatus === 'ready' && (
+            <Button type="button" variant="outline" onClick={() => setSaveAsOpen(true)}>
+              Save as
+            </Button>
+          )}
+        </div>
         <p className="text-sm text-[#6B6B6B]">
           Platform: {PLATFORM_LABELS[product.platform] ?? product.platform}
         </p>
@@ -104,6 +116,18 @@ function ProductWorkspace({ productId }) {
           )}
         </p>
       </header>
+
+      {saveAsOpen && (
+        <SaveAsDialog
+          productId={productId}
+          productName={product.productName}
+          onClose={() => setSaveAsOpen(false)}
+          onSaved={(newId) => {
+            setSaveAsOpen(false);
+            navigate(`/products/${newId}/overview`);
+          }}
+        />
+      )}
 
       <TargetSwitcher currentProductId={productId} />
 
