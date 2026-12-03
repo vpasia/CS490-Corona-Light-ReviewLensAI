@@ -1,5 +1,7 @@
 > Shared-ASIN update for PR #36, November 10, 2026: implements the team decision recorded in PR #36 and Discord (14-day freshness). This revision supersedes the previous per-user-copy rule for public source reviews only. Two human security reviews remain required before merge.
 
+> S3-003 Save As update: public source reviews remain reusable through the shared ASIN cache. A Save As source and its copy each retain a private saved dataset keyed to their owned product. Reads and Q&A use the selected product's private dataset. Ingestion of one analysis must not alter another's private dataset. Private rows are deleted with their analysis; shared cache cleanup retains its ASIN reference checks.
+
 **Data and Security Guardrails**
 **Ticket: S1-003**
 	This document defines ReviewLens ownership boundaries, authentication assumptions, authorization requirements, secret handling, and prohibited data-access patterns. The one rule to remember:
@@ -42,6 +44,7 @@ SEC-01:
 | reviews | None (shared public source data) | asin, cacheVersion | Read only after verifying ownership of a product with the same ASIN |
 | reviewCaches | None (server-managed shared cache) | Document ID = ASIN | Active version, original fetch time, two-week expiry and import/cleanup lease |
 | ingestionRuns | userId | productId, asin | Private history for one owned target; never shared |
+| analysisReviews | userId | productId, datasetKey | Private saved review rows for a source or copy after Save As; read only after verifying the target owner and checking each row's owner and product link |
 | Any future user-owned collection | userId | parent ID | Must follow the same ownership rules |
 
 1. SEC-10:
