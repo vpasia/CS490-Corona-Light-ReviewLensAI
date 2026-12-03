@@ -6,6 +6,7 @@ import { fetchSerpApiReviews } from './serpApiService.js';
 import { normalizeReviews } from './reviewNormalizer.js';
 import { prepareReviewRecords, stageReviewWrites } from './reviewWrites.js';
 import { validateReviewIdentity as validateIdentity } from './reviewService.js';
+import { datasetKey, deleteAnalysisDataset } from './analysisDatasetService.js';
 import {
     REVIEW_TTL_MS,
     LEASE_MS,
@@ -125,7 +126,7 @@ export async function importReviews(uid, productId, options = {}) {
                     abandoned.push(ref);
             }
             let cached;
-            if (isFresh(cache, now)) {
+            if (isFresh(cache, now) && !product.privateDataset) {
                 const snapshot = await tx.get(
                     cacheQuery(db, asin, cache.version)
                 );
@@ -173,6 +174,7 @@ export async function importReviews(uid, productId, options = {}) {
                 asin,
                 cacheRef,
                 oldVersion: cache?.version,
+                oldPrivateVersion: product.privateDataset?.version,
                 url: product.amazonUrl,
                 cached: cached ? response(run) : null,
             };
@@ -240,35 +242,62 @@ export async function importReviews(uid, productId, options = {}) {
                     'This import is no longer active.'
                 );
             const fetchedAtMs = Date.now();
-            stageReviewWrites(
-                tx,
-                db,
-                admission.asin,
-                runRef.id,
-                accepted,
-                fetchedAtMs
-            );
-            tx.set(
-                admission.cacheRef,
-                {
-                    asin: admission.asin,
-                    version: runRef.id,
-                    reviewCount: accepted.length,
-                    fetchedAtMs,
-                    expiresAtMs: fetchedAtMs + REVIEW_TTL_MS,
+            if (product.privateDataset) {
+                for (const review of accepted) {
+                    const ref = db.collection('analysisReviews').doc();
+                    tx.set(ref, {
+                        ...review,
+                        reviewId: ref.id,
+                        userId: uid,
+                        productId,
+                        datasetKey: datasetKey(productId, runRef.id),
+                    });
+                }
+                tx.set(admission.cacheRef, clearLock(), { merge: true });
+                tx.update(productRef, {
+                    privateDataset: {
+                        version: runRef.id,
+                        reviewCount: accepted.length,
+                        fetchedAtMs,
+                        expiresAtMs: fetchedAtMs + REVIEW_TTL_MS,
+                    },
                     ...clearLock(),
-                },
-                { merge: true }
-            );
+                });
+            } else {
+                stageReviewWrites(
+                    tx,
+                    db,
+                    admission.asin,
+                    runRef.id,
+                    accepted,
+                    fetchedAtMs
+                );
+                tx.set(
+                    admission.cacheRef,
+                    {
+                        asin: admission.asin,
+                        version: runRef.id,
+                        reviewCount: accepted.length,
+                        fetchedAtMs,
+                        expiresAtMs: fetchedAtMs + REVIEW_TTL_MS,
+                        ...clearLock(),
+                    },
+                    { merge: true }
+                );
+                tx.update(productRef, clearLock());
+            }
             tx.update(runRef, {
                 ...result,
                 completedAt: FieldValue.serverTimestamp(),
             });
-            tx.update(productRef, clearLock());
         });
         // Publish first; only then remove the previous immutable generation.
         // A cleanup failure does not turn an already committed import into a failure.
-        if (admission.oldVersion && admission.oldVersion !== runRef.id) {
+        if (
+            !admission.oldPrivateVersion &&
+            admission.oldVersion &&
+            admission.oldVersion !== runRef.id
+        ) {
             try {
                 await deleteQuery(
                     db,
@@ -280,6 +309,22 @@ export async function importReviews(uid, productId, options = {}) {
                         event: 'review_cleanup_pending',
                         asin: admission.asin,
                         version: admission.oldVersion,
+                    })
+                );
+            }
+        }
+        if (admission.oldPrivateVersion) {
+            try {
+                await deleteAnalysisDataset(
+                    db,
+                    productId,
+                    admission.oldPrivateVersion
+                );
+            } catch {
+                console.warn(
+                    JSON.stringify({
+                        event: 'private_review_cleanup_pending',
+                        productId,
                     })
                 );
             }
@@ -328,7 +373,25 @@ export async function importReviews(uid, productId, options = {}) {
                 'Import outcome could not be confirmed. Check its status before retrying.'
             );
         }
-        if (committed) return committed;
+        if (committed) {
+            if (admission.oldPrivateVersion) {
+                try {
+                    await deleteAnalysisDataset(
+                        db,
+                        productId,
+                        admission.oldPrivateVersion
+                    );
+                } catch {
+                    console.warn(
+                        JSON.stringify({
+                            event: 'private_review_cleanup_pending',
+                            productId,
+                        })
+                    );
+                }
+            }
+            return committed;
+        }
         console.error(
             JSON.stringify({
                 event: 'ingestion_failed',

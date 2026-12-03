@@ -21,6 +21,8 @@ jest.unstable_mockModule('firebase-admin/firestore', () => ({
 const { importReviews, getIngestionRun, getIngestionRuns } =
     await import('../../src/services/ingestionService.js');
 const { getReviews } = await import('../../src/services/reviewService.js');
+const { copyAnalysis } =
+    await import('../../src/services/analysisCopyService.js');
 const { REVIEW_TTL_MS } = await import('../../src/services/reviewCache.js');
 const url = 'https://www.amazon.com/dp/B07PRVS98X',
     asin = 'B07PRVS98X';
@@ -39,6 +41,80 @@ const setup = () =>
         },
     });
 describe('shared ASIN ingestion', () => {
+    it('refreshes a copied analysis without changing the original saved reviews', async () => {
+        const db = setup();
+        await importReviews('a', 'A', {
+            db,
+            fetchReviews: async () => [record],
+        });
+        const { productId: copyId } = await copyAnalysis('a', 'A', 'Copy', db);
+        const old = Date.now() - REVIEW_TTL_MS - 1000;
+        await db
+            .collection('reviewCaches')
+            .doc(asin)
+            .update({ fetchedAtMs: old, expiresAtMs: old + REVIEW_TTL_MS });
+        await importReviews('a', copyId, {
+            db,
+            fetchReviews: async () => [
+                { text: 'New review', rating: 2, sourceReviewId: 'R2' },
+            ],
+        });
+        expect(
+            (await getReviews('a', 'A', db)).map((review) => review.text)
+        ).toEqual(['Great sound']);
+        expect(
+            (await getReviews('a', copyId, db)).map((review) => review.text)
+        ).toEqual(['New review']);
+    });
+    it('keeps the prior private dataset and reports failure when private publication fails', async () => {
+        const db = setup();
+        await importReviews('a', 'A', {
+            db,
+            fetchReviews: async () => [record],
+        });
+        const { productId: copyId } = await copyAnalysis('a', 'A', 'Copy', db);
+        const old = Date.now() - REVIEW_TTL_MS - 1000;
+        await db
+            .collection('reviewCaches')
+            .doc(asin)
+            .update({ fetchedAtMs: old, expiresAtMs: old + REVIEW_TTL_MS });
+        db.controls.failCommit = (writes) =>
+            writes.some(
+                ([, ref, data]) =>
+                    ref.name === 'ingestionRuns' && data?.status === 'succeeded'
+            );
+        await expect(
+            importReviews('a', copyId, {
+                db,
+                fetchReviews: async () => [{ text: 'New review', rating: 2 }],
+            })
+        ).rejects.toThrow();
+        expect(
+            (await getReviews('a', copyId, db)).map((review) => review.text)
+        ).toEqual(['Great sound']);
+    });
+    it('keeps a copied analysis current when the successful import acknowledgement is lost', async () => {
+        const db = setup();
+        await importReviews('a', 'A', {
+            db,
+            fetchReviews: async () => [record],
+        });
+        const { productId: copyId } = await copyAnalysis('a', 'A', 'Copy', db);
+        const old = Date.now() - REVIEW_TTL_MS - 1000;
+        await db
+            .collection('reviewCaches')
+            .doc(asin)
+            .update({ fetchedAtMs: old, expiresAtMs: old + REVIEW_TTL_MS });
+        db.controls.loseSuccessAck = true;
+        const result = await importReviews('a', copyId, {
+            db,
+            fetchReviews: async () => [{ text: 'New review', rating: 2 }],
+        });
+        expect(result.status).toBe('succeeded');
+        expect(
+            (await getReviews('a', copyId, db)).map((review) => review.text)
+        ).toEqual(['New review']);
+    });
     beforeEach(() => {
         jest.spyOn(console, 'error').mockImplementation(() => {});
         jest.spyOn(console, 'warn').mockImplementation(() => {});

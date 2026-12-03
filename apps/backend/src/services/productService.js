@@ -3,6 +3,7 @@ import { getDb } from '../config/firebaseAdmin.js';
 import { AppError } from '../utils/AppError.js';
 import { parseAmazonSource } from '../utils/amazonSource.js';
 import { deleteQuery, productAsin } from './reviewCache.js';
+import { deleteAnalysisDatasets } from './analysisDatasetService.js';
 
 export async function createProduct(uid, input, db = getDb()) {
     if (typeof uid !== 'string' || !uid.trim()) {
@@ -124,6 +125,7 @@ export async function deleteProduct(uid, productId, db = getDb()) {
             .where('userId', '==', uid)
             .where('productId', '==', productId)
     );
+    await deleteAnalysisDatasets(db, productId);
     // Synthetic or unmigrated private records may still carry the old links.
     // ASIN-backfilled legacy reviews are shared and must survive another target's deletion.
     const legacy = await db
