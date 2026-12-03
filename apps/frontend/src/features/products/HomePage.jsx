@@ -3,11 +3,11 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '../auth/useAuth.js';
 import AddProductForm from './AddProductForm.jsx';
 import ProductList from './ProductList.jsx';
-import { useProducts } from './useProducts.js';
+import { useSharedProducts } from './useSharedProducts.js';
 
 export default function HomePage() {
   const { user, logout } = useAuth();
-  const { status, products, error, refresh, retry } = useProducts();
+  const { status, products, error, refresh, retry } = useSharedProducts();
 
   return (
     <main className="mx-auto flex max-w-2xl flex-col gap-8 px-4 py-12">
