@@ -315,4 +315,31 @@ describe('ProductWorkspacePage', () => {
     expect(await screen.findByText('4.0 out of 5')).toBeInTheDocument();
     expect(screen.getByText('Total reviews').nextElementSibling).toHaveTextContent('2');
   });
+
+  it('passes productName to the review summary card for CSV export', async () => {
+    const user = userEvent.setup();
+    const createObjectURLSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:workspace-csv');
+    const revokeObjectURLSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const appendChildSpy = vi.spyOn(document.body, 'appendChild');
+
+    getProduct.mockResolvedValue({ ...product, productName: 'Echo Dot' });
+    listReviews.mockResolvedValue(readyDataset);
+    renderWorkspace();
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Export Reviews To CSV' }),
+    );
+
+    const anchor = appendChildSpy.mock.calls.find(
+      ([node]) => node instanceof HTMLAnchorElement,
+    )?.[0];
+    expect(anchor?.getAttribute('download')).toBe('echo-dot-reviews.csv');
+    expect(revokeObjectURLSpy).toHaveBeenCalledWith('blob:workspace-csv');
+
+    createObjectURLSpy.mockRestore();
+    revokeObjectURLSpy.mockRestore();
+    clickSpy.mockRestore();
+    appendChildSpy.mockRestore();
+  });
 });

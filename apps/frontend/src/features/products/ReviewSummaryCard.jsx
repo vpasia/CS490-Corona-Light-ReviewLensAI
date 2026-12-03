@@ -1,12 +1,31 @@
 import { STAR_VALUES, summarizeReviews } from './reviewSummary.js';
+import { reviewsToCSV } from './reviewCSV.js';
+import { Button } from '@/components/ui/button';
 
-export default function ReviewSummaryCard({ reviews, summary }) {
+export default function ReviewSummaryCard({ reviews, summary, productName }) {
   const { distribution } = summarizeReviews(reviews);
   const count = summary?.reviewCount ?? 0;
   const average = summary?.averageRating;
 
   if (count === 0 || average == null) {
     return null;
+  }
+
+  function handleExportCSV() {
+    const csv = reviewsToCSV(reviews);
+    const filename = (productName?.toLowerCase().trim().replace(/\s+/g, "-") ?? "export") + "-reviews.csv";
+
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', filename);
+    document.body.appendChild(link);
+    link.click();
+
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   }
 
   return (
@@ -46,6 +65,10 @@ export default function ReviewSummaryCard({ reviews, summary }) {
           );
         })}
       </ul>
+
+      <Button className="h-10 w-fit px-4" onClick={handleExportCSV}>
+        Export Reviews To CSV
+      </Button>
     </section>
   );
 }
