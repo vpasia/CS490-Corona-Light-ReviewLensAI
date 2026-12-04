@@ -17,6 +17,9 @@ export function mapSerpApiReview(record) {
     } 
 
     return { 
+        ...(typeof record.review_id === 'string' && {
+            sourceReviewId: record.review_id,
+        }),
         text: record.text,
         rating: record?.rating ?? 3,
         reviewerName: record?.author ?? "",

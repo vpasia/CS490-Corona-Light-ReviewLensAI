@@ -37,25 +37,34 @@ export function isFresh(cache, now = Date.now()) {
 export function isExpired(cache, now = Date.now()) {
     return hasPublishedMetadata(cache, now) && cache.expiresAtMs <= now;
 }
-export function deduplicateReviews(reviews) {
-    const seen = new Set();
-    return reviews.filter((review) => {
-        const key = review.sourceReviewId
-            ? `id:${review.sourceReviewId}`
-            : `body:${createHash('sha256')
-                  .update(
-                      JSON.stringify([
-                          review.text,
-                          review.rating,
-                          review.title ?? '',
-                          review.reviewerName ?? '',
-                      ])
-                  )
-                  .digest('hex')}`;
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-    });
+// Prefer a source ID. For ID-less rows, match the normalized review content.
+function reviewKey(review) {
+    return review.sourceReviewId
+        ? `id:${review.sourceReviewId}`
+        : `body:${createHash('sha256')
+              .update(
+                  JSON.stringify([
+                      review.text,
+                      review.rating,
+                      review.title ?? '',
+                      review.reviewerName ?? '',
+                  ])
+              )
+              .digest('hex')}`;
+}
+
+export function reconcileReviews(previous, incoming) {
+    const saved = new Map(
+        previous.map((review) => [reviewKey(review), review])
+    );
+    const batch = new Map();
+    for (const review of incoming) {
+        const key = reviewKey(review);
+        if (!batch.has(key)) {
+            batch.set(key, { ...review, reviewId: saved.get(key)?.reviewId });
+        }
+    }
+    return [...batch.values()];
 }
 export function cacheQuery(db, asin, version) {
     return db
