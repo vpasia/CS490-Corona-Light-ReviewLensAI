@@ -57,3 +57,10 @@ export async function askQuestion(productId, question) {
   });
   return response?.data ?? null;
 }
+
+export async function deleteProduct(productId) {
+  const response = await apiRequest(`/api/products/${encodeURIComponent(productId)}`, {
+    method: 'DELETE',
+  });
+  return response?.data ?? null;
+}
