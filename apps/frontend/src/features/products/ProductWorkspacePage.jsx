@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { ApiError } from '@/lib/api.js';
 
 import AskPanel from './AskPanel.jsx';
+import DeleteProductButton from './DeleteProductButton.jsx';
 import ImportReviewsPanel from './ImportReviewsPanel.jsx';
 import IngestionStatusCard from './IngestionStatusCard.jsx';
 import ReviewSummaryCard from './ReviewSummaryCard.jsx';
@@ -148,7 +149,11 @@ function ProductWorkspace({ productId }) {
       />
 
       {reviews.status === 'ready' && reviews.datasetStatus === 'ready' && (
-        <ReviewSummaryCard reviews={reviews.reviews} summary={reviews.summary} productName={product.productName} />
+        <ReviewSummaryCard
+          reviews={reviews.reviews}
+          summary={reviews.summary}
+          productName={product.productName}
+        />
       )}
 
       <SavedReviewsList
@@ -169,6 +174,8 @@ function ProductWorkspace({ productId }) {
         errorMessage={asker.errorMessage}
         onAsk={asker.ask}
       />
+
+      <DeleteProductButton product={product} />
     </main>
   );
 }
