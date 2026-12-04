@@ -79,4 +79,39 @@ describe('ProductWorkspacePage product switching', () => {
     expect(listReviews).toHaveBeenCalledWith('p2');
     expect(listIngestionRuns).toHaveBeenCalledWith('p2');
   });
+
+  it('filters only the active product reviews and starts fresh after switching (S3-016)', async () => {
+    const reviewsById = {
+      p1: [
+        { reviewId: 'p1-r1', text: 'First product loved', rating: 5 },
+        { reviewId: 'p1-r2', text: 'First product hated', rating: 1 },
+      ],
+      p2: [
+        { reviewId: 'p2-r1', text: 'Second product loved', rating: 5 },
+        { reviewId: 'p2-r2', text: 'Second product hated', rating: 1 },
+      ],
+    };
+    listReviews.mockImplementation(async (id) => ({
+      reviews: reviewsById[id],
+      status: 'ready',
+      summary: { reviewCount: 2, averageRating: 3 },
+    }));
+    const user = userEvent.setup();
+    renderWorkspace();
+
+    await user.selectOptions(await screen.findByLabelText('Minimum rating'), '5');
+    await user.click(screen.getByRole('button', { name: 'Apply filters' }));
+
+    expect(screen.getByText('First product loved')).toBeInTheDocument();
+    expect(screen.queryByText('First product hated')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Second product (loved|hated)/)).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Active product'), 'p2');
+
+    expect(await screen.findByText('Second product hated')).toBeInTheDocument();
+    expect(screen.getByText('Second product loved')).toBeInTheDocument();
+    expect(screen.queryByText(/First product (loved|hated)/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Minimum rating')).toHaveValue('');
+    expect(screen.queryByText(/Active filters/)).not.toBeInTheDocument();
+  });
 });
