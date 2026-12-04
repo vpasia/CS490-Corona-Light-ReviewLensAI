@@ -174,7 +174,7 @@ describe('ProductWorkspacePage', () => {
 
   it('says cached reviews were reused instead of claiming a new import', async () => {
     getProduct.mockResolvedValue(product);
-    listReviews.mockResolvedValue(readyDataset);
+    listReviews.mockResolvedValueOnce(emptyDataset).mockResolvedValue(readyDataset);
     importReviews.mockResolvedValue({ reused: true, savedCount: 0, reviewCount: 1 });
     const user = userEvent.setup();
     renderWorkspace();
@@ -183,7 +183,7 @@ describe('ProductWorkspacePage', () => {
 
     expect(await screen.findByText('Using 1 cached review.')).toBeInTheDocument();
     expect(screen.queryByText(/just now/)).not.toBeInTheDocument();
-    expect(screen.getByText('4.0 out of 5')).toBeInTheDocument();
+    expect(await screen.findByText('4.0 out of 5')).toBeInTheDocument();
     expect(screen.getByText('Total reviews').nextElementSibling).toHaveTextContent('1');
   });
 
@@ -237,7 +237,7 @@ describe('ProductWorkspacePage', () => {
     renderWorkspace();
 
     expect(await screen.findByText('Sound is crisp')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Import reviews' }));
+    await user.click(screen.getByRole('button', { name: 'Refresh reviews' }));
 
     expect(
       await screen.findByText('An import is already running for this product.'),
@@ -260,14 +260,14 @@ describe('ProductWorkspacePage', () => {
     listReviews
       .mockResolvedValueOnce({ reviews: [], status: 'expired', summary: null })
       .mockResolvedValueOnce(readyDataset);
-    importReviews.mockResolvedValue({ reused: false, savedCount: 1 });
+    importReviews.mockResolvedValue({ reused: false, savedCount: 1, reviewCount: 1 });
     const user = userEvent.setup();
     renderWorkspace();
 
     expect(await screen.findByText('Reviews need reimporting')).toBeInTheDocument();
     expect(screen.queryByText('No reviews imported')).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Review summary' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Import reviews' }));
+    await user.click(screen.getByRole('button', { name: 'Refresh reviews' }));
     expect(await screen.findByText('Sound is crisp')).toBeInTheDocument();
     expect(screen.queryByText('Reviews need reimporting')).not.toBeInTheDocument();
     expect(screen.getByText('4.0 out of 5')).toBeInTheDocument();
@@ -336,7 +336,9 @@ describe('ProductWorkspacePage', () => {
 
   it('passes productName to the review summary card for CSV export', async () => {
     const user = userEvent.setup();
-    const createObjectURLSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:workspace-csv');
+    const createObjectURLSpy = vi
+      .spyOn(URL, 'createObjectURL')
+      .mockReturnValue('blob:workspace-csv');
     const revokeObjectURLSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     const appendChildSpy = vi.spyOn(document.body, 'appendChild');
@@ -345,9 +347,7 @@ describe('ProductWorkspacePage', () => {
     listReviews.mockResolvedValue(readyDataset);
     renderWorkspace();
 
-    await user.click(
-      await screen.findByRole('button', { name: 'Export Reviews To CSV' }),
-    );
+    await user.click(await screen.findByRole('button', { name: 'Export Reviews To CSV' }));
 
     const anchor = appendChildSpy.mock.calls.find(
       ([node]) => node instanceof HTMLAnchorElement,

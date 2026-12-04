@@ -64,7 +64,10 @@ export function reconcileReviews(previous, incoming) {
             batch.set(key, { ...review, reviewId: saved.get(key)?.reviewId });
         }
     }
-    return [...batch.values()];
+    return {
+        accepted: [...batch.values()],
+        merged: [...new Map([...saved, ...batch]).values()],
+    };
 }
 export function cacheQuery(db, asin, version) {
     return db

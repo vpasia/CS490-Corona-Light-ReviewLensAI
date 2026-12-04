@@ -13,7 +13,7 @@ function skippedText(rejected) {
   return `${rejected} ${phrase}. They are not part of the review dataset.`;
 }
 
-function buildItems(counts) {
+function buildItems(counts, run) {
   const items = [];
 
   if (counts.kind === 'reused') {
@@ -31,6 +31,12 @@ function buildItems(counts) {
       tone: 'text-[#1F1F1F]',
       text: `${counts.saved} ${pluralize(counts.saved, 'review', 'reviews')} saved.`,
     });
+    if (run.operation === 'refresh')
+      items.push({
+        key: 'current-total',
+        tone: 'text-[#1F1F1F]',
+        text: `${run.reviewCount} ${pluralize(run.reviewCount, 'review', 'reviews')} in the current dataset.`,
+      });
   } else {
     items.push({
       key: 'none-saved',
@@ -64,7 +70,7 @@ export default function ImportResultCounts({ run }) {
       aria-label="Import results"
       className="flex flex-col gap-1 border-t border-[#E5E5E5] pt-4 text-sm"
     >
-      {buildItems(counts).map((item) => (
+      {buildItems(counts, run).map((item) => (
         <li key={item.key} className={item.tone}>
           {item.text}
         </li>

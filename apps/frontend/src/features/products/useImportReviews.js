@@ -8,6 +8,7 @@ const IMPORT_ERROR_MESSAGE = 'We couldn’t import reviews right now. Please try
 const IDLE_STATE = {
   status: 'idle',
   importedCount: null,
+  refresh: false,
   reused: false,
   reviewCount: null,
   errorMessage: '',
@@ -20,28 +21,35 @@ function toCount(value) {
 export function useImportReviews(productId) {
   const [state, setState] = useState(IDLE_STATE);
 
-  const start = useCallback(async () => {
-    setState({ ...IDLE_STATE, status: 'loading' });
+  const start = useCallback(
+    async (refresh = false) => {
+      setState({ ...IDLE_STATE, status: 'loading', refresh });
 
-    try {
-      const result = await importReviews(productId);
-      setState({
-        ...IDLE_STATE,
-        status: 'success',
-        importedCount: toCount(result?.savedCount),
-        reused: result?.reused === true,
-        reviewCount: toCount(result?.reviewCount),
-      });
-      return true;
-    } catch (error) {
-      setState({
-        ...IDLE_STATE,
-        status: 'error',
-        errorMessage: error instanceof ApiError ? error.message : IMPORT_ERROR_MESSAGE,
-      });
-      return false;
-    }
-  }, [productId]);
+      try {
+        const result = refresh
+          ? await importReviews(productId, { refresh: true })
+          : await importReviews(productId);
+        setState({
+          ...IDLE_STATE,
+          status: 'success',
+          refresh,
+          importedCount: toCount(result?.savedCount),
+          reused: result?.reused === true,
+          reviewCount: toCount(result?.reviewCount),
+        });
+        return true;
+      } catch (error) {
+        setState({
+          ...IDLE_STATE,
+          status: 'error',
+          refresh,
+          errorMessage: error instanceof ApiError ? error.message : IMPORT_ERROR_MESSAGE,
+        });
+        return false;
+      }
+    },
+    [productId],
+  );
 
   return { ...state, start };
 }

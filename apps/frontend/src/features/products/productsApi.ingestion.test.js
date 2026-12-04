@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { apiRequest } from '../../lib/api.js';
 
-import { listIngestionRuns } from './productsApi.js';
+import { importReviews, listIngestionRuns } from './productsApi.js';
 
 vi.mock('../../lib/api.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -10,6 +10,19 @@ vi.mock('../../lib/api.js', async (importOriginal) => ({
 }));
 vi.mock('@/lib/firebase.js', () => ({ auth: {} }));
 vi.mock('firebase/auth', () => ({ signOut: vi.fn() }));
+
+it('requests a refresh through the existing import endpoint', async () => {
+  apiRequest.mockResolvedValueOnce({ data: { status: 'succeeded', reviewCount: 3 } });
+
+  await expect(importReviews('p 1', { refresh: true })).resolves.toEqual({
+    status: 'succeeded',
+    reviewCount: 3,
+  });
+  expect(apiRequest).toHaveBeenCalledWith('/api/products/p%201/import-reviews', {
+    method: 'POST',
+    body: { refresh: true },
+  });
+});
 
 describe('listIngestionRuns', () => {
   beforeEach(() => {

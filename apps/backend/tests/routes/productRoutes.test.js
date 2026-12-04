@@ -158,7 +158,7 @@ test('user B cannot import reviews or create review records under user A target'
     const response = await request(app)
         .post('/api/products/target-A/import-reviews')
         .set('Authorization', 'Bearer token-B')
-        .send({ userId: 'user-A', asin });
+        .send({ userId: 'user-A', asin, refresh: true });
 
     expect(response.status).toBe(404);
     expect(response.body.error.code).toBe('PRODUCT_NOT_FOUND');
@@ -195,6 +195,78 @@ test('owner can read reviews and initiate synchronous import', async () => {
     expect(reviews.body.data[0].text).toBe('Owner review');
     expect(reviews.body.status).toBe('ready');
     expect(reviews.body.summary).toEqual({ reviewCount: 1, averageRating: 5 });
+});
+
+test('owner refreshes a fresh dataset and reads the promoted union', async () => {
+    const asin = 'B012345678';
+    db = memoryDb({
+        products: {
+            'target-A': {
+                userId: 'user-A',
+                amazonUrl: `https://www.amazon.com/dp/${asin}`,
+            },
+            'target-B': {
+                userId: 'user-B',
+                amazonUrl: `https://www.amazon.com/dp/${asin}`,
+            },
+        },
+    });
+    verifyIdToken.mockResolvedValue({ uid: 'user-A' });
+    fetchSerpApiReviews
+        .mockResolvedValueOnce([
+            { sourceReviewId: 'R1', text: 'Original', rating: 5 },
+            { sourceReviewId: 'R2', text: 'Retained', rating: 3 },
+        ])
+        .mockResolvedValueOnce([
+            { sourceReviewId: 'R1', text: 'Edited', rating: 4 },
+            { sourceReviewId: 'R3', text: 'Added', rating: 2 },
+        ]);
+
+    const path = '/api/products/target-A';
+    const initial = await request(app)
+        .post(`${path}/import-reviews`)
+        .set('Authorization', 'Bearer token-A');
+    expect(initial.status).toBe(200);
+
+    const anonymous = await request(app)
+        .post(`${path}/import-reviews`)
+        .send({ refresh: true });
+    expect(anonymous.status).toBe(401);
+
+    const refreshed = await request(app)
+        .post(`${path}/import-reviews`)
+        .set('Authorization', 'Bearer token-A')
+        .send({ refresh: true });
+    expect(refreshed.status).toBe(200);
+    expect(refreshed.body.data).toMatchObject({
+        status: 'succeeded',
+        reused: false,
+        savedCount: 2,
+        reviewCount: 3,
+    });
+    expect(refreshed.body.data.ingestionRunId).not.toBe(
+        initial.body.data.ingestionRunId
+    );
+
+    const current = await request(app)
+        .get(`${path}/reviews`)
+        .set('Authorization', 'Bearer token-A');
+    expect(current.body.summary).toEqual({ reviewCount: 3, averageRating: 3 });
+    expect(current.body.data.map(({ text }) => text).sort()).toEqual([
+        'Added',
+        'Edited',
+        'Retained',
+    ]);
+
+    verifyIdToken.mockResolvedValue({ uid: 'user-B' });
+    const other = await request(app)
+        .get('/api/products/target-B/reviews')
+        .set('Authorization', 'Bearer token-B');
+    expect(other.body.data.map(({ text }) => text).sort()).toEqual([
+        'Original',
+        'Retained',
+    ]);
+    expect(fetchSerpApiReviews).toHaveBeenCalledTimes(2);
 });
 
 test('review route distinguishes expired from never imported data', async () => {
