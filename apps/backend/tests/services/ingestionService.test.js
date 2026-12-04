@@ -23,6 +23,8 @@ const { importReviews, getIngestionRun, getIngestionRuns } =
 const { getReviews } = await import('../../src/services/reviewService.js');
 const { copyAnalysis } =
     await import('../../src/services/analysisCopyService.js');
+const { buildReviewContext } =
+    await import('../../src/services/reviewContextService.js');
 const { REVIEW_TTL_MS } = await import('../../src/services/reviewCache.js');
 const url = 'https://www.amazon.com/dp/B07PRVS98X',
     asin = 'B07PRVS98X';
@@ -234,6 +236,62 @@ describe('shared ASIN ingestion', () => {
             expect(fetchReviews).not.toHaveBeenCalled();
             expect(db.docs('ingestionRuns')).toHaveLength(0);
         }
+    });
+    it('promotes accumulated reviews beyond one write batch and uses them in Q&A', async () => {
+        const db = setup();
+        const initial = Array.from({ length: 400 }, (_, index) => ({
+            ...record,
+            text: `Original ${index}`,
+            sourceReviewId: `R${index}`,
+        }));
+        await importReviews('a', 'A', {
+            db,
+            fetchReviews: async () => initial,
+        });
+        const result = await importReviews('a', 'A', {
+            db,
+            refresh: true,
+            fetchReviews: async () => [
+                { ...record, text: 'New review', sourceReviewId: 'NEW' },
+            ],
+        });
+        expect(result).toMatchObject({
+            status: 'succeeded',
+            savedCount: 1,
+            reviewCount: 401,
+        });
+        const context = await buildReviewContext('a', 'A', {
+            db,
+            tokenLimit: 100000,
+            countTokens: async (text) => text.length,
+        });
+        expect(context.batches[0].text).toContain('New review');
+        expect(context.batches[0].text).toContain('Original 399');
+    });
+    it('keeps the previous dataset current when refresh promotion fails', async () => {
+        const db = setup();
+        await importReviews('a', 'A', {
+            db,
+            fetchReviews: async () => [record],
+        });
+        const previous = await getReviews('a', 'A', db);
+        db.controls.failCommit = (writes) =>
+            writes.some(
+                ([, ref, data]) =>
+                    ref.name === 'ingestionRuns' && data?.status === 'succeeded'
+            );
+        await expect(
+            importReviews('a', 'A', {
+                db,
+                refresh: true,
+                fetchReviews: async () => [{ ...record, text: 'Edited' }],
+            })
+        ).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+        expect(await getReviews('a', 'A', db)).toEqual(previous);
+        expect(db.docs('analysisReviews')).toHaveLength(0);
+        expect(await getIngestionRuns('a', 'A', db)).toContainEqual(
+            expect.objectContaining({ operation: 'refresh', status: 'failed' })
+        );
     });
     it('blocks a concurrent import from a different target with the same ASIN', async () => {
         const db = setup();

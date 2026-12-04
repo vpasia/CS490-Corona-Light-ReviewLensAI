@@ -3,13 +3,14 @@ import { getDb } from '../config/firebaseAdmin.js';
 import { AppError } from '../utils/AppError.js';
 import { getOwnedProduct, requireOwner } from './ownership.js';
 import { fetchSerpApiReviews } from './serpApiService.js';
-import { normalizeReviews } from './reviewNormalizer.js';
+import { normalizeReview, normalizeReviews } from './reviewNormalizer.js';
 import { prepareReviewRecords, stageReviewWrites } from './reviewWrites.js';
 import { validateReviewIdentity as validateIdentity } from './reviewService.js';
 import {
     datasetKey,
     deleteAnalysisDataset,
     privateReviewQuery,
+    stageAnalysisDataset,
 } from './analysisDatasetService.js';
 import {
     REVIEW_TTL_MS,
@@ -37,6 +38,12 @@ function safeFailure(error) {
     }
     if (error?.code === 'PRODUCT_NOT_FOUND') {
         return { code: 'PRODUCT_NOT_FOUND', message: 'Product not found.' };
+    }
+    if (error?.code === 'REVIEW_DATASET_INCOMPLETE') {
+        return {
+            code: error.code,
+            message: 'Saved reviews are incomplete. Please retry.',
+        };
     }
     if (error?.code === 'INGESTION_SUPERSEDED') {
         return {
@@ -67,6 +74,53 @@ function safeFailure(error) {
     };
 }
 
+async function readRefreshBaseline(db, uid, productId, admission) {
+    const metadata = admission.oldDataset;
+    if (!metadata?.version) return [];
+    const query = admission.oldPrivateVersion
+        ? privateReviewQuery(db, productId, metadata.version)
+        : cacheQuery(db, admission.asin, metadata.version);
+    const snapshot = await query.get();
+    if (snapshot.docs.length !== metadata.reviewCount) {
+        throw new AppError(
+            503,
+            'REVIEW_DATASET_INCOMPLETE',
+            'Saved reviews are incomplete. Please retry.'
+        );
+    }
+    return snapshot.docs.map((doc) => {
+        const row = doc.data();
+        const { review } = normalizeReview(row);
+        if (
+            !review ||
+            (admission.oldPrivateVersion &&
+                (row.userId !== uid || row.productId !== productId))
+        ) {
+            throw new AppError(
+                503,
+                'REVIEW_DATASET_INCOMPLETE',
+                'Saved reviews are incomplete. Please retry.'
+            );
+        }
+        return { ...review, reviewId: row.reviewId ?? doc.id };
+    });
+}
+
+async function cleanPrivateVersion(db, productId, version) {
+    if (!version) return;
+    try {
+        await deleteAnalysisDataset(db, productId, version);
+    } catch {
+        console.warn(
+            JSON.stringify({
+                event: 'private_review_cleanup_pending',
+                productId,
+                version,
+            })
+        );
+    }
+}
+
 const response = (run) => ({
     ingestionRunId: run.ingestionRunId,
     productId: run.productId,
@@ -86,6 +140,7 @@ export async function importReviews(uid, productId, options = {}) {
     validateIdentity(uid, productId);
     const db = options.db ?? getDb();
     const fetchReviews = options.fetchReviews ?? fetchSerpApiReviews;
+    const refresh = options.refresh === true;
     const productRef = db.collection('products').doc(productId);
     const runRef = db.collection('ingestionRuns').doc();
     let admission;
@@ -130,7 +185,7 @@ export async function importReviews(uid, productId, options = {}) {
                     abandoned.push(ref);
             }
             let cached;
-            if (isFresh(cache, now) && !product.privateDataset) {
+            if (!refresh && isFresh(cache, now) && !product.privateDataset) {
                 const snapshot = await tx.get(
                     cacheQuery(db, asin, cache.version)
                 );
@@ -152,6 +207,7 @@ export async function importReviews(uid, productId, options = {}) {
                 productId,
                 asin,
                 status: cached ? 'succeeded' : 'processing',
+                ...(refresh && { operation: 'refresh' }),
                 receivedCount: 0,
                 acceptedCount: 0,
                 rejectedCount: 0,
@@ -179,6 +235,7 @@ export async function importReviews(uid, productId, options = {}) {
                 cacheRef,
                 oldVersion: cache?.version,
                 oldPrivateVersion: product.privateDataset?.version,
+                oldDataset: product.privateDataset ?? cache,
                 url: product.amazonUrl,
                 cached: cached ? response(run) : null,
             };
@@ -201,6 +258,7 @@ export async function importReviews(uid, productId, options = {}) {
     let receivedCount = 0,
         acceptedCount = 0,
         rejectedCount = 0;
+    let stagedVersion;
     try {
         const mapped = await fetchReviews(admission.url);
         const normalized = normalizeReviews(mapped);
@@ -227,6 +285,23 @@ export async function importReviews(uid, productId, options = {}) {
             reused: false,
             error: null,
         };
+        if (refresh) {
+            const previous = await readRefreshBaseline(
+                db,
+                uid,
+                productId,
+                admission
+            );
+            const { accepted, merged } = reconcileReviews(previous, incoming);
+            stagedVersion = await stageAnalysisDataset(
+                db,
+                productId,
+                uid,
+                merged
+            );
+            result.savedCount = accepted.length;
+            result.reviewCount = merged.length;
+        }
         await db.runTransaction(async (tx) => {
             const product = requireOwner(await tx.get(productRef), uid);
             const run = (await tx.get(runRef)).data();
@@ -243,64 +318,89 @@ export async function importReviews(uid, productId, options = {}) {
                     'INGESTION_SUPERSEDED',
                     'This import is no longer active.'
                 );
-            const priorQuery = product.privateDataset
-                ? privateReviewQuery(
-                      db,
-                      productId,
-                      product.privateDataset.version
-                  )
-                : cache.version &&
-                  cacheQuery(db, admission.asin, cache.version);
-            const previous = priorQuery
-                ? (await tx.get(priorQuery)).docs.map((doc) => doc.data())
-                : [];
-            const accepted = reconcileReviews(previous, incoming);
-            result.savedCount = accepted.length;
-            result.reviewCount = accepted.length;
             const fetchedAtMs = Date.now();
-            if (product.privateDataset) {
-                for (const review of accepted) {
-                    const ref = db.collection('analysisReviews').doc();
-                    tx.set(ref, {
-                        ...review,
-                        reviewId: review.reviewId ?? ref.id,
-                        userId: uid,
-                        productId,
-                        datasetKey: datasetKey(productId, runRef.id),
-                    });
+            if (refresh) {
+                if (
+                    product.privateDataset?.version !==
+                        admission.oldPrivateVersion ||
+                    (!product.privateDataset &&
+                        cache.version !== admission.oldVersion)
+                ) {
+                    throw new AppError(
+                        409,
+                        'INGESTION_SUPERSEDED',
+                        'This import is no longer active.'
+                    );
                 }
                 tx.set(admission.cacheRef, clearLock(), { merge: true });
                 tx.update(productRef, {
                     privateDataset: {
-                        version: runRef.id,
-                        reviewCount: accepted.length,
+                        version: stagedVersion,
+                        reviewCount: result.reviewCount,
                         fetchedAtMs,
                         expiresAtMs: fetchedAtMs + REVIEW_TTL_MS,
                     },
                     ...clearLock(),
                 });
             } else {
-                stageReviewWrites(
-                    tx,
-                    db,
-                    admission.asin,
-                    runRef.id,
-                    accepted,
-                    fetchedAtMs
-                );
-                tx.set(
-                    admission.cacheRef,
-                    {
-                        asin: admission.asin,
-                        version: runRef.id,
-                        reviewCount: accepted.length,
-                        fetchedAtMs,
-                        expiresAtMs: fetchedAtMs + REVIEW_TTL_MS,
+                const priorQuery = product.privateDataset
+                    ? privateReviewQuery(
+                          db,
+                          productId,
+                          product.privateDataset.version
+                      )
+                    : cache.version &&
+                      cacheQuery(db, admission.asin, cache.version);
+                const previous = priorQuery
+                    ? (await tx.get(priorQuery)).docs.map((doc) => doc.data())
+                    : [];
+                const { accepted } = reconcileReviews(previous, incoming);
+                result.savedCount = accepted.length;
+                result.reviewCount = accepted.length;
+                if (product.privateDataset) {
+                    for (const review of accepted) {
+                        const ref = db.collection('analysisReviews').doc();
+                        tx.set(ref, {
+                            ...review,
+                            reviewId: review.reviewId ?? ref.id,
+                            userId: uid,
+                            productId,
+                            datasetKey: datasetKey(productId, runRef.id),
+                        });
+                    }
+                    tx.set(admission.cacheRef, clearLock(), { merge: true });
+                    tx.update(productRef, {
+                        privateDataset: {
+                            version: runRef.id,
+                            reviewCount: accepted.length,
+                            fetchedAtMs,
+                            expiresAtMs: fetchedAtMs + REVIEW_TTL_MS,
+                        },
                         ...clearLock(),
-                    },
-                    { merge: true }
-                );
-                tx.update(productRef, clearLock());
+                    });
+                } else {
+                    stageReviewWrites(
+                        tx,
+                        db,
+                        admission.asin,
+                        runRef.id,
+                        accepted,
+                        fetchedAtMs
+                    );
+                    tx.set(
+                        admission.cacheRef,
+                        {
+                            asin: admission.asin,
+                            version: runRef.id,
+                            reviewCount: accepted.length,
+                            fetchedAtMs,
+                            expiresAtMs: fetchedAtMs + REVIEW_TTL_MS,
+                            ...clearLock(),
+                        },
+                        { merge: true }
+                    );
+                    tx.update(productRef, clearLock());
+                }
             }
             tx.update(runRef, {
                 ...result,
@@ -310,6 +410,7 @@ export async function importReviews(uid, productId, options = {}) {
         // Publish first; only then remove the previous immutable generation.
         // A cleanup failure does not turn an already committed import into a failure.
         if (
+            !refresh &&
             !admission.oldPrivateVersion &&
             admission.oldVersion &&
             admission.oldVersion !== runRef.id
@@ -329,22 +430,7 @@ export async function importReviews(uid, productId, options = {}) {
                 );
             }
         }
-        if (admission.oldPrivateVersion) {
-            try {
-                await deleteAnalysisDataset(
-                    db,
-                    productId,
-                    admission.oldPrivateVersion
-                );
-            } catch {
-                console.warn(
-                    JSON.stringify({
-                        event: 'private_review_cleanup_pending',
-                        productId,
-                    })
-                );
-            }
-        }
+        await cleanPrivateVersion(db, productId, admission.oldPrivateVersion);
         return result;
     } catch (error) {
         const failure = safeFailure(error);
@@ -390,24 +476,14 @@ export async function importReviews(uid, productId, options = {}) {
             );
         }
         if (committed) {
-            if (admission.oldPrivateVersion) {
-                try {
-                    await deleteAnalysisDataset(
-                        db,
-                        productId,
-                        admission.oldPrivateVersion
-                    );
-                } catch {
-                    console.warn(
-                        JSON.stringify({
-                            event: 'private_review_cleanup_pending',
-                            productId,
-                        })
-                    );
-                }
-            }
+            await cleanPrivateVersion(
+                db,
+                productId,
+                admission.oldPrivateVersion
+            );
             return committed;
         }
+        await cleanPrivateVersion(db, productId, stagedVersion);
         console.error(
             JSON.stringify({
                 event: 'ingestion_failed',
@@ -423,11 +499,14 @@ export async function importReviews(uid, productId, options = {}) {
                   ? 409
                   : failure.code === 'VALIDATION_ERROR'
                     ? 400
-                    : ['UPSTREAM_PROVIDER_ERROR', 'NO_VALID_REVIEWS'].includes(
-                            failure.code
-                        )
-                      ? 502
-                      : 500;
+                    : failure.code === 'REVIEW_DATASET_INCOMPLETE'
+                      ? 503
+                      : [
+                              'UPSTREAM_PROVIDER_ERROR',
+                              'NO_VALID_REVIEWS',
+                          ].includes(failure.code)
+                        ? 502
+                        : 500;
         throw new AppError(status, failure.code, failure.message);
     }
 }

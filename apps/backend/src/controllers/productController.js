@@ -67,7 +67,9 @@ export async function analyzeProduct(req, res) {
 }
 
 export async function importProductReviews(req, res) {
-    const result = await importReviews(req.user.uid, req.params.productId);
+    const result = await importReviews(req.user.uid, req.params.productId, {
+        refresh: req.body?.refresh === true,
+    });
     res.status(200).json({ data: result });
 }
 

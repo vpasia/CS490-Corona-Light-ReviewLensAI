@@ -132,7 +132,7 @@
 | GET | /api/products | List my products |
 | GET | /api/products/:productId | Get one product |
 | DELETE | /api/products/:productId | Remove a product |
-| POST | /api/products/:productId/import-reviews | Ingest reviews via Canopy |
+| POST | /api/products/:productId/import-reviews | Import reviews or refresh an owned analysis with `{ "refresh": true }` |
 | GET | /api/products/:productId/reviews | List stored reviews |
 | POST | /api/products/:productId/analyze | Ask a question about the reviews |
 | GET | /api/products/:productId/analysis | Get the cached analysis |

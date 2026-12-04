@@ -6,11 +6,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/lib/api.js';
 
 import ProductWorkspacePage from './ProductWorkspacePage.jsx';
+import { reviewsToCSV } from './reviewCSV.js';
 import { getProduct, importReviews, listIngestionRuns, listReviews } from './productsApi.js';
 
 vi.mock('@/lib/firebase.js', () => ({ auth: {} }));
 vi.mock('firebase/auth', () => ({ signOut: vi.fn() }));
 vi.mock('./productsApi.js');
+vi.mock('./reviewCSV.js', { spy: true });
 
 const product = {
   productId: 'p1',
@@ -87,6 +89,49 @@ describe('ProductWorkspacePage import status', () => {
 
     expect(await screen.findByText('Import succeeded')).toBeInTheDocument();
     expect(listIngestionRuns).toHaveBeenCalledTimes(2);
+  });
+
+  it('refreshes an existing dataset and shows the promoted total and reviews', async () => {
+    const oldReview = { reviewId: 'r1', text: 'Retained review', rating: 3 };
+    const newReview = { reviewId: 'r2', text: 'New review', rating: 5 };
+    listReviews
+      .mockResolvedValueOnce({
+        reviews: [oldReview],
+        status: 'ready',
+        summary: { reviewCount: 1, averageRating: 3 },
+      })
+      .mockResolvedValueOnce({
+        reviews: [oldReview, newReview],
+        status: 'ready',
+        summary: { reviewCount: 2, averageRating: 4 },
+      });
+    listIngestionRuns
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { ...succeededRun, operation: 'refresh', savedCount: 1, reviewCount: 2 },
+      ]);
+    importReviews.mockResolvedValue({ savedCount: 1, reviewCount: 2 });
+
+    const user = userEvent.setup();
+    renderWorkspace();
+    await user.click(await screen.findByRole('button', { name: 'Refresh reviews' }));
+
+    expect(importReviews).toHaveBeenCalledWith('p1', { refresh: true });
+    expect(await screen.findByText('2 reviews in the current dataset.')).toBeInTheDocument();
+    expect(await screen.findByText('New review')).toBeInTheDocument();
+    expect(screen.getByText('Retained review')).toBeInTheDocument();
+    expect(screen.getByText('4.0 out of 5')).toBeInTheDocument();
+    const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:reviews');
+    const revokeUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      await user.click(screen.getByRole('button', { name: 'Export Reviews To CSV' }));
+      expect(reviewsToCSV).toHaveBeenCalledWith([oldReview, newReview]);
+    } finally {
+      createUrl.mockRestore();
+      revokeUrl.mockRestore();
+      download.mockRestore();
+    }
   });
 
   it('refreshes the status after a failed import so the failure is visible', async () => {

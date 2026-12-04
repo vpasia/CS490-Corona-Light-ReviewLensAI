@@ -18,17 +18,30 @@ function describeSuccess({ importedCount, reused, reviewCount }) {
   return `Imported ${importedCount} ${pluralize(importedCount, 'review', 'reviews')} just now.`;
 }
 
-function ImportStatus({ status, importedCount, reused, reviewCount, errorMessage }) {
+function ImportStatus({
+  status,
+  importedCount,
+  reused,
+  reviewCount,
+  errorMessage,
+  refreshing,
+  canRefresh,
+}) {
   if (status === 'loading') {
     return (
       <p className="flex items-center gap-2 text-[#6B6B6B]">
         <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-        Importing reviews from Amazon…
+        {refreshing ? 'Refreshing reviews from Amazon' : 'Importing reviews from Amazon'}…
       </p>
     );
   }
 
   if (status === 'success') {
+    if (refreshing) {
+      return (
+        <p className="text-[#16A34A]">Reviews refreshed. {reviewCount} saved for this analysis.</p>
+      );
+    }
     return (
       <p className="text-[#16A34A]">{describeSuccess({ importedCount, reused, reviewCount })}</p>
     );
@@ -43,7 +56,13 @@ function ImportStatus({ status, importedCount, reused, reviewCount, errorMessage
     );
   }
 
-  return <p className="text-[#6B6B6B]">Ready to import reviews from Amazon.</p>;
+  return (
+    <p className="text-[#6B6B6B]">
+      {canRefresh
+        ? 'Ready to refresh reviews from Amazon.'
+        : 'Ready to import reviews from Amazon.'}
+    </p>
+  );
 }
 
 export default function ImportReviewsPanel({
@@ -53,6 +72,8 @@ export default function ImportReviewsPanel({
   reviewCount,
   errorMessage,
   onImport,
+  canRefresh,
+  refreshing,
 }) {
   return (
     <section
@@ -64,13 +85,17 @@ export default function ImportReviewsPanel({
           Reviews
         </h2>
         <p className="text-sm text-[#6B6B6B]">
-          Import this product’s reviews from Amazon so they can be analyzed.
+          {canRefresh
+            ? 'Fetch updates and keep the reviews already saved.'
+            : 'Import Amazon reviews to analyze this product.'}
         </p>
       </div>
 
       <div aria-live="polite" className="text-sm">
         <ImportStatus
           status={status}
+          canRefresh={canRefresh}
+          refreshing={refreshing}
           importedCount={importedCount}
           reused={reused}
           reviewCount={reviewCount}
@@ -79,7 +104,7 @@ export default function ImportReviewsPanel({
       </div>
 
       <Button className="h-10 w-fit px-4" disabled={status === 'loading'} onClick={onImport}>
-        {status === 'error' ? 'Try again' : 'Import reviews'}
+        {status === 'error' ? 'Try again' : canRefresh ? 'Refresh reviews' : 'Import reviews'}
       </Button>
     </section>
   );
