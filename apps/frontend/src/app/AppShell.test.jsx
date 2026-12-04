@@ -5,7 +5,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useAuth } from '../features/auth/useAuth.js';
 import HomePage from '../features/products/HomePage.jsx';
-import { createProduct, listProducts } from '../features/products/productsApi.js';
+import ProductWorkspacePage from '../features/products/ProductWorkspacePage.jsx';
+import {
+  createProduct,
+  getProduct,
+  listIngestionRuns,
+  listProducts,
+  listReviews,
+} from '../features/products/productsApi.js';
 import AppShell from './AppShell.jsx';
 
 vi.mock('@/lib/firebase.js', () => ({ auth: {} }));
@@ -26,13 +33,13 @@ const kindle = {
   amazonUrl: 'https://www.amazon.com/dp/B0ZYXWVU98',
 };
 
-function renderShell(path = '/') {
+function renderShell(path = '/', workspace = <p>Workspace screen</p>) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route element={<AppShell />}>
           <Route path="/" element={<HomePage />} />
-          <Route path="/products/:productId/overview" element={<p>Workspace screen</p>} />
+          <Route path="/products/:productId/overview" element={workspace} />
         </Route>
       </Routes>
     </MemoryRouter>,
@@ -83,6 +90,38 @@ describe('AppShell sidebar', () => {
       'aria-current',
     );
     expect(screen.getByText('Workspace screen')).toBeInTheDocument();
+  });
+
+  it('reopens a saved product from the sidebar with its persisted workspace data', async () => {
+    getProduct.mockResolvedValue(echoDot);
+    listReviews.mockResolvedValue({
+      reviews: [{ reviewId: 'review-1', text: 'Sound is crisp', rating: 4 }],
+      status: 'ready',
+      summary: { reviewCount: 1, averageRating: 4 },
+    });
+    listIngestionRuns.mockResolvedValue([
+      {
+        ingestionRunId: 'run-1',
+        status: 'succeeded',
+        savedCount: 1,
+        startedAt: { _seconds: 200, _nanoseconds: 0 },
+      },
+    ]);
+    const user = userEvent.setup();
+    renderShell('/', <ProductWorkspacePage />);
+
+    const sidebar = screen.getByRole('navigation', { name: 'Saved products' });
+    await user.click(await within(sidebar).findByRole('link', { name: 'Echo Dot' }));
+
+    expect(await screen.findByRole('heading', { name: 'Echo Dot' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: echoDot.amazonUrl })).toHaveAttribute(
+      'href',
+      echoDot.amazonUrl,
+    );
+    expect(await screen.findByText('Sound is crisp')).toBeInTheDocument();
+    expect(screen.getByText('Total reviews').nextElementSibling).toHaveTextContent('1');
+    expect(await screen.findByText('Import succeeded')).toBeInTheDocument();
+    expect(screen.getByText('1 review saved.')).toBeInTheDocument();
   });
 
   it('opens the drawer from the menu button and closes it after choosing a product', async () => {
