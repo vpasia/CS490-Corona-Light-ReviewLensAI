@@ -257,6 +257,7 @@ export async function importReviews(uid, productId, options = {}) {
                 tx.update(productRef, {
                     privateDataset: {
                         version: runRef.id,
+                        importVersion: runRef.id,
                         reviewCount: accepted.length,
                         fetchedAtMs,
                         expiresAtMs: fetchedAtMs + REVIEW_TTL_MS,

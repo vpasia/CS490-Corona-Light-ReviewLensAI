@@ -213,6 +213,7 @@ describe('owned access to shared reviews', () => {
             reviews: [],
             status: 'expired',
             summary: null,
+            datasetVersion: 'v1',
         });
         expect(await getReviews('a', 'A', db)).toEqual([]);
     });

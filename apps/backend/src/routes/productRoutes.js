@@ -10,12 +10,14 @@ import {
     removeProduct,
     analyzeProduct,
     copyProductAnalysis,
+    getProductQaHistory,
 } from '../controllers/productController.js';
 import { validateProductId } from '../middleware/validateProductId.js';
 import { validateProductInput } from '../middleware/validateProductInput.js';
 import { validateIngestionRunId } from '../middleware/validateIngestionRunId.js';
 import { validateQuestion } from '../middleware/validateQuestion.js';
 import { validateCopyName } from '../middleware/validateCopyName.js';
+import { validateQaHistoryCursor } from '../middleware/validateQaHistoryCursor.js';
 
 const router = Router();
 router.get('/', getProducts);
@@ -29,6 +31,7 @@ router.post(
 router.get('/:productId', validateProductId, getProduct);
 router.delete('/:productId', validateProductId, removeProduct);
 router.get('/:productId/reviews', validateProductId, getProductReviews);
+router.get('/:productId/qa-history', validateProductId, validateQaHistoryCursor, getProductQaHistory);
 router.post(
     '/:productId/analyze',
     validateProductId,

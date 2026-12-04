@@ -126,6 +126,12 @@ export async function deleteProduct(uid, productId, db = getDb()) {
             .where('productId', '==', productId)
     );
     await deleteAnalysisDatasets(db, productId);
+    await deleteQuery(
+        db,
+        db
+            .collection(`products/${productId}/qaExchanges`)
+            .where('userId', '==', uid)
+    );
     // Synthetic or unmigrated private records may still carry the old links.
     // ASIN-backfilled legacy reviews are shared and must survive another target's deletion.
     const legacy = await db
