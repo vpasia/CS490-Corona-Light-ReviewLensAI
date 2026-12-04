@@ -41,6 +41,32 @@ const setup = () =>
         reviewCaches: { [asin]: { version: 'v', asin } },
     });
 describe('product ASIN references and deletion', () => {
+    it('deletes only the selected analysis private reviews', async () => {
+        const db = setup();
+        await db
+            .collection('analysisReviews')
+            .doc('AR')
+            .set({
+                productId: 'A',
+                userId: 'a',
+                datasetKey: 'A:v',
+                text: 'A only',
+            });
+        await db
+            .collection('analysisReviews')
+            .doc('BR')
+            .set({
+                productId: 'B',
+                userId: 'b',
+                datasetKey: 'B:v',
+                text: 'B only',
+            });
+        await deleteProduct('a', 'A', db);
+        expect(db.data('analysisReviews', 'AR')).toBeUndefined();
+        expect(db.data('analysisReviews', 'BR')).toMatchObject({
+            text: 'B only',
+        });
+    });
     it('derives ASIN on the server and ignores client ownership/ASIN fields', async () => {
         const db = memoryDb();
         const id = await createProduct(

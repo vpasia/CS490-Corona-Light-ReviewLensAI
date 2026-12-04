@@ -31,6 +31,58 @@ beforeEach(() => {
     getFirebaseAuth.mockReturnValue({ verifyIdToken });
 });
 
+test('Save As creates an owned copy and hides a foreign source', async () => {
+    const asin = 'B012345678';
+    const now = Date.now();
+    db = memoryDb({
+        products: {
+            A: {
+                productId: 'A',
+                userId: 'user-A',
+                productName: 'Original',
+                platform: 'amazon',
+                amazonUrl: `https://www.amazon.com/dp/${asin}`,
+                asin,
+            },
+        },
+        reviewCaches: {
+            [asin]: {
+                asin,
+                version: 'v1',
+                reviewCount: 1,
+                fetchedAtMs: now,
+                expiresAtMs: now + 14 * 24 * 60 * 60 * 1000,
+            },
+        },
+        reviews: {
+            R1: { asin, cacheVersion: 'v1', text: 'Example review', rating: 5 },
+        },
+    });
+    verifyIdToken.mockImplementation(async (token) => ({
+        uid: token === 'token-A' ? 'user-A' : 'user-B',
+    }));
+    const foreign = await request(app)
+        .post('/api/products/A/copies')
+        .set('Authorization', 'Bearer token-B')
+        .send({ name: 'Copy' });
+    expect(foreign.status).toBe(404);
+    const invalid = await request(app)
+        .post('/api/products/A/copies')
+        .set('Authorization', 'Bearer token-A')
+        .send({ name: '  ' });
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.error.details[0].field).toBe('name');
+    const copied = await request(app)
+        .post('/api/products/A/copies')
+        .set('Authorization', 'Bearer token-A')
+        .send({ name: ' Copy ' });
+    expect(copied.status).toBe(201);
+    expect(db.data('products', copied.body.data.productId)).toMatchObject({
+        userId: 'user-A',
+        productName: 'Copy',
+    });
+});
+
 test('user B cannot retrieve user A target reviews through the authenticated route', async () => {
     const asin = 'B012345678';
     db = memoryDb({
@@ -149,43 +201,80 @@ test('review route distinguishes expired from never imported data', async () => 
     const asin = 'B012345678';
     const fetchedAtMs = Date.now() - 15 * 24 * 60 * 60 * 1000;
     db = memoryDb({
-        products: { A: { userId: 'user-A', amazonUrl: `https://www.amazon.com/dp/${asin}` } },
+        products: {
+            A: {
+                userId: 'user-A',
+                amazonUrl: `https://www.amazon.com/dp/${asin}`,
+            },
+        },
         reviewCaches: {
             [asin]: {
-                version: 'v1', reviewCount: 1, fetchedAtMs,
+                version: 'v1',
+                reviewCount: 1,
+                fetchedAtMs,
                 expiresAtMs: fetchedAtMs + 14 * 24 * 60 * 60 * 1000,
             },
         },
     });
     verifyIdToken.mockResolvedValue({ uid: 'user-A' });
-    const expired = await request(app).get('/api/products/A/reviews').set('Authorization', 'Bearer token-A');
+    const expired = await request(app)
+        .get('/api/products/A/reviews')
+        .set('Authorization', 'Bearer token-A');
     expect(expired.status).toBe(200);
-    expect(expired.body).toEqual({ data: [], status: 'expired', summary: null });
+    expect(expired.body).toEqual({
+        data: [],
+        status: 'expired',
+        summary: null,
+    });
     await db.collection('reviewCaches').doc(asin).delete();
-    const initial = await request(app).get('/api/products/A/reviews').set('Authorization', 'Bearer token-A');
-    expect(initial.body).toEqual({ data: [], status: 'notImported', summary: null });
+    const initial = await request(app)
+        .get('/api/products/A/reviews')
+        .set('Authorization', 'Bearer token-A');
+    expect(initial.body).toEqual({
+        data: [],
+        status: 'notImported',
+        summary: null,
+    });
 });
 
 test('review route rejects invalid identity and incomplete saved data', async () => {
     const asin = 'B012345678';
     const now = Date.now();
     db = memoryDb({
-        products: { A: { userId: 'user-A', amazonUrl: `https://www.amazon.com/dp/${asin}` } },
-        reviewCaches: {
-            [asin]: { version: 'v1', reviewCount: 2, fetchedAtMs: now, expiresAtMs: now + 14 * 24 * 60 * 60 * 1000 },
+        products: {
+            A: {
+                userId: 'user-A',
+                amazonUrl: `https://www.amazon.com/dp/${asin}`,
+            },
         },
-        reviews: { R1: { asin, cacheVersion: 'v1', text: 'Only one', rating: 3 } },
+        reviewCaches: {
+            [asin]: {
+                version: 'v1',
+                reviewCount: 2,
+                fetchedAtMs: now,
+                expiresAtMs: now + 14 * 24 * 60 * 60 * 1000,
+            },
+        },
+        reviews: {
+            R1: { asin, cacheVersion: 'v1', text: 'Only one', rating: 3 },
+        },
     });
     const missingToken = await request(app).get('/api/products/A/reviews');
     expect(missingToken.status).toBe(401);
     verifyIdToken.mockRejectedValueOnce(new Error('bad token'));
-    const invalidToken = await request(app).get('/api/products/A/reviews').set('Authorization', 'Bearer invalid');
+    const invalidToken = await request(app)
+        .get('/api/products/A/reviews')
+        .set('Authorization', 'Bearer invalid');
     expect(invalidToken.status).toBe(401);
     verifyIdToken.mockResolvedValue({ uid: 'user-A' });
-    const malformedId = await request(app).get('/api/products/bad%2Fid/reviews').set('Authorization', 'Bearer token-A');
+    const malformedId = await request(app)
+        .get('/api/products/bad%2Fid/reviews')
+        .set('Authorization', 'Bearer token-A');
     expect(malformedId.status).toBe(400);
     expect(malformedId.body.error.code).toBe('VALIDATION_ERROR');
-    const incomplete = await request(app).get('/api/products/A/reviews').set('Authorization', 'Bearer token-A');
+    const incomplete = await request(app)
+        .get('/api/products/A/reviews')
+        .set('Authorization', 'Bearer token-A');
     expect(incomplete.status).toBe(503);
     expect(incomplete.body.error.code).toBe('REVIEW_CACHE_INCOMPLETE');
     expect(incomplete.body.summary).toBeUndefined();
@@ -194,11 +283,20 @@ test('review route rejects invalid identity and incomplete saved data', async ()
 test('review route treats damaged cache metadata as an error, not expiry', async () => {
     const asin = 'B012345678';
     db = memoryDb({
-        products: { A: { userId: 'user-A', amazonUrl: `https://www.amazon.com/dp/${asin}` } },
-        reviewCaches: { [asin]: { version: 'v1', reviewCount: 1, deleting: true } },
+        products: {
+            A: {
+                userId: 'user-A',
+                amazonUrl: `https://www.amazon.com/dp/${asin}`,
+            },
+        },
+        reviewCaches: {
+            [asin]: { version: 'v1', reviewCount: 1, deleting: true },
+        },
     });
     verifyIdToken.mockResolvedValue({ uid: 'user-A' });
-    const response = await request(app).get('/api/products/A/reviews').set('Authorization', 'Bearer token-A');
+    const response = await request(app)
+        .get('/api/products/A/reviews')
+        .set('Authorization', 'Bearer token-A');
     expect(response.status).toBe(503);
     expect(response.body.error.code).toBe('REVIEW_CACHE_UNAVAILABLE');
     expect(response.body.summary).toBeUndefined();

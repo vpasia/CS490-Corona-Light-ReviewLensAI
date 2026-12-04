@@ -2,6 +2,7 @@ import { requireOwner } from './ownership.js';
 import { getDb } from '../config/firebaseAdmin.js';
 import { AppError } from '../utils/AppError.js';
 import { productAsin, isFresh, isExpired, cacheQuery } from './reviewCache.js';
+import { readPrivateDataset } from './analysisDatasetService.js';
 
 export function validateReviewIdentity(uid, productId) {
     if (typeof uid !== 'string' || !uid.trim())
@@ -37,11 +38,20 @@ export async function getReviewDataset(uid, productId, db) {
             await tx.get(database.collection('products').doc(productId)),
             uid
         );
+        if (product.privateDataset)
+            return readPrivateDataset(
+                tx,
+                database,
+                uid,
+                productId,
+                product.privateDataset
+            );
         const asin = productAsin(product);
         const cache = (
             await tx.get(database.collection('reviewCaches').doc(asin))
         ).data();
-        if (!cache) return { reviews: [], status: 'notImported', summary: null };
+        if (!cache)
+            return { reviews: [], status: 'notImported', summary: null };
         const now = Date.now();
         if (!isFresh(cache, now)) {
             if (isExpired(cache, now))
@@ -66,7 +76,8 @@ export async function getReviewDataset(uid, productId, db) {
             reviewId: doc.id,
         }));
         const averageRating =
-            reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length;
+            reviews.reduce((sum, review) => sum + review.rating, 0) /
+            reviews.length;
         return {
             reviews,
             status: 'ready',
