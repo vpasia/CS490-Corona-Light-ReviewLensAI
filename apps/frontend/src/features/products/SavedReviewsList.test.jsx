@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
-import SavedReviewsList from './SavedReviewsList.jsx';
+import SavedReviewsList, { REVIEWS_PAGE_SIZE } from './SavedReviewsList.jsx';
 
 const fullReview = {
   reviewId: 'r1',
@@ -13,6 +13,14 @@ const fullReview = {
   isVerifiedPurchase: true,
 };
 const bareReview = { reviewId: 'r2', text: 'Meh', rating: 2 };
+
+function manyReviews(count) {
+  return Array.from({ length: count }, (_, index) => ({
+    reviewId: `many-${index + 1}`,
+    text: `Review number ${index + 1}`,
+    rating: (index % 5) + 1,
+  }));
+}
 
 function renderList(props) {
   return render(
@@ -78,5 +86,44 @@ describe('SavedReviewsList', () => {
     renderList({ reviews: [{ ...bareReview, rating: 4.5 }] });
 
     expect(screen.getByRole('img', { name: 'Rated 4.5 out of 5' })).toBeInTheDocument();
+  });
+
+  it('shows the reviewer name when the review has one (S3-015)', () => {
+    renderList({ reviews: [{ ...fullReview, reviewerName: 'Jordan P.' }] });
+
+    expect(screen.getByText('Jordan P.')).toBeInTheDocument();
+  });
+
+  it('shows every review without paging when there are only a few (S3-015)', () => {
+    renderList({ reviews: manyReviews(REVIEWS_PAGE_SIZE) });
+
+    expect(screen.getAllByRole('listitem')).toHaveLength(REVIEWS_PAGE_SIZE);
+    expect(screen.queryByText(/Showing/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /more/ })).not.toBeInTheDocument();
+  });
+
+  it('shows the first page of a large dataset and the total (S3-015)', () => {
+    renderList({ reviews: manyReviews(45) });
+
+    expect(screen.getAllByRole('listitem')).toHaveLength(20);
+    expect(screen.getByRole('heading', { name: 'Saved reviews (45)' })).toBeInTheDocument();
+    expect(screen.getByText('Showing 20 of 45 reviews')).toBeInTheDocument();
+    expect(screen.getByText('Review number 20')).toBeInTheDocument();
+    expect(screen.queryByText('Review number 21')).not.toBeInTheDocument();
+  });
+
+  it('loads more reviews until the whole dataset is shown (S3-015)', async () => {
+    const user = userEvent.setup();
+    renderList({ reviews: manyReviews(45) });
+
+    await user.click(screen.getByRole('button', { name: 'Show 20 more' }));
+    expect(screen.getAllByRole('listitem')).toHaveLength(40);
+    expect(screen.getByText('Showing 40 of 45 reviews')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Show 5 more' }));
+    expect(screen.getAllByRole('listitem')).toHaveLength(45);
+    expect(screen.getByText('Showing 45 of 45 reviews')).toBeInTheDocument();
+    expect(screen.getByText('Review number 45')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /more/ })).not.toBeInTheDocument();
   });
 });
