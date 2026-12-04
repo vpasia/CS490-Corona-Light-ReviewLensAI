@@ -63,6 +63,10 @@ export default function AskPanel({
   answer,
   errorMessage,
   onAsk,
+  history = [],
+  historyStatus = 'ready',
+  onRetryHistory,
+  currentDatasetVersion,
 }) {
   const [draft, setDraft] = useState('');
   const canAsk = reviewsStatus === 'ready' && reviewCount > 0;
@@ -90,6 +94,33 @@ export default function AskPanel({
         </p>
       </div>
 
+      {historyStatus === 'error' && (
+        <div role="alert" className="text-sm text-[#DC2626]">
+          Couldn’t load previous questions.{' '}
+          <Button type="button" onClick={onRetryHistory}>
+            Try again
+          </Button>
+        </div>
+      )}
+      {historyStatus === 'loading' && (
+        <p className="text-sm text-[#6B6B6B]">Loading previous questions…</p>
+      )}
+      {history.map((entry) => (
+        <div
+          key={entry.exchangeId}
+          className="flex flex-col gap-2 rounded-lg bg-[#F5F5F5] p-4 text-sm"
+        >
+          <p className="font-medium text-[#1F1F1F]">{entry.question}</p>
+          {entry.outOfScope && <span className="text-[#D97706]">Outside these reviews</span>}
+          {currentDatasetVersion &&
+            entry.datasetVersion &&
+            entry.datasetVersion !== currentDatasetVersion && (
+              <span className="text-[#6B6B6B]">Answered using earlier reviews</span>
+            )}
+          <p className="whitespace-pre-line text-[#1F1F1F]">{entry.answer}</p>
+        </div>
+      ))}
+
       {canAsk ? (
         <>
           <form onSubmit={handleSubmit} className="flex flex-col gap-2 sm:flex-row">
@@ -110,7 +141,12 @@ export default function AskPanel({
 
           <div aria-live="polite">
             <AnswerArea
-              status={status}
+              status={
+                status === 'success' &&
+                history.some((entry) => entry.question === question && entry.answer === answer)
+                  ? 'idle'
+                  : status
+              }
               question={question}
               answer={answer}
               errorMessage={errorMessage}

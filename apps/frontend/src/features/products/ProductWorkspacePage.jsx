@@ -173,6 +173,10 @@ function ProductWorkspace({ productId }) {
         answer={asker.answer}
         errorMessage={asker.errorMessage}
         onAsk={asker.ask}
+        history={asker.history}
+        historyStatus={asker.historyStatus}
+        onRetryHistory={asker.reloadHistory}
+        currentDatasetVersion={reviews.datasetVersion}
       />
 
       <DeleteProductButton product={product} />
