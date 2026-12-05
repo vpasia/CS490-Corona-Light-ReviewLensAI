@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -112,5 +112,84 @@ describe('AskPanel', () => {
 
     expect(screen.getByText(/Saved reviews couldn’t be loaded/)).toBeInTheDocument();
     expect(screen.queryByLabelText('Your question')).not.toBeInTheDocument();
+  });
+
+  describe('supporting evidence and matching reviews (S3-013, S3-014)', () => {
+    const savedReviews = [
+      {
+        reviewId: 'r1',
+        text: 'The battery died fast after a week.',
+        rating: 2,
+        reviewerName: 'Sam',
+      },
+      { reviewId: 'r2', text: 'Battery barely lasts an hour.', rating: 1 },
+      { reviewId: 'r3', text: 'Sound is great.', rating: 5, reviewerName: 'Lee' },
+    ];
+    const answered = {
+      status: 'success',
+      question: 'How is the battery?',
+      answer: '2 of 3 saved reviews directly address the question.',
+      reviews: savedReviews,
+    };
+
+    it('shows quotes with their rating, reviewer and theme', () => {
+      renderPanel({
+        ...answered,
+        evidence: [
+          { reviewId: 'r1', rating: 2, theme: 'Battery life', excerpt: 'battery died fast' },
+          { reviewId: 'r2', rating: 1, theme: 'Battery life', excerpt: 'barely lasts an hour' },
+        ],
+        matchingReviewIds: ['r1', 'r2'],
+      });
+
+      const quotes = within(screen.getByRole('list', { name: 'Supporting evidence' }));
+      expect(quotes.getAllByRole('listitem')).toHaveLength(2);
+      expect(quotes.getByText('“battery died fast”')).toBeInTheDocument();
+      expect(quotes.getByRole('img', { name: 'Rated 2 out of 5' })).toBeInTheDocument();
+      expect(quotes.getByText('Sam')).toBeInTheDocument();
+      expect(quotes.getAllByText('Theme: Battery life')).toHaveLength(2);
+    });
+
+    it('shows no evidence section when the answer has none', () => {
+      renderPanel({ ...answered, evidence: [], matchingReviewIds: [] });
+
+      expect(screen.queryByText('Supporting evidence')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /matching reviews/ })).not.toBeInTheDocument();
+    });
+
+    it('lets the user open and close the full matching reviews', async () => {
+      const user = userEvent.setup();
+      renderPanel({ ...answered, evidence: [], matchingReviewIds: ['r1', 'r2'] });
+
+      expect(
+        screen.getByText('ReviewLens found 2 of 3 saved reviews relevant to this question.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('list', { name: 'Reviews matching this question' })).toBeNull();
+
+      await user.click(screen.getByRole('button', { name: 'Show matching reviews (2)' }));
+
+      const matches = within(screen.getByRole('list', { name: 'Reviews matching this question' }));
+      expect(matches.getAllByRole('listitem')).toHaveLength(2);
+      expect(matches.getByText('The battery died fast after a week.')).toBeInTheDocument();
+      expect(matches.queryByText('Sound is great.')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Hide matching reviews' })).toHaveAttribute(
+        'aria-expanded',
+        'true',
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Hide matching reviews' }));
+      expect(screen.queryByRole('list', { name: 'Reviews matching this question' })).toBeNull();
+    });
+
+    it('only lists matches that exist in the saved reviews', async () => {
+      const user = userEvent.setup();
+      renderPanel({ ...answered, evidence: [], matchingReviewIds: ['r3', 'not-saved'] });
+
+      await user.click(screen.getByRole('button', { name: 'Show matching reviews (1)' }));
+
+      const matches = within(screen.getByRole('list', { name: 'Reviews matching this question' }));
+      expect(matches.getAllByRole('listitem')).toHaveLength(1);
+      expect(matches.getByText('Sound is great.')).toBeInTheDocument();
+    });
   });
 });

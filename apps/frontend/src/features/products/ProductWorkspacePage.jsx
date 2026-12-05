@@ -166,6 +166,9 @@ function ProductWorkspace({ productId }) {
         status={asker.status}
         question={asker.question}
         answer={asker.answer}
+        evidence={asker.evidence}
+        matchingReviewIds={asker.matchingReviewIds}
+        reviews={reviews.reviews}
         errorMessage={asker.errorMessage}
         onAsk={asker.ask}
       />

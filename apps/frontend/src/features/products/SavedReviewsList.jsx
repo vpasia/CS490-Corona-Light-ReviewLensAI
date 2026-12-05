@@ -16,7 +16,7 @@ import {
 
 export const REVIEWS_PAGE_SIZE = 20;
 
-function ReviewItem({ review }) {
+export function ReviewItem({ review }) {
   const isVerified = review.isVerifiedPurchase === true;
 
   return (

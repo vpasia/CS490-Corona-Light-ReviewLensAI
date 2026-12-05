@@ -5,7 +5,14 @@ import { ApiError } from '@/lib/api';
 import { askQuestion } from './productsApi.js';
 
 const ASK_ERROR_MESSAGE = "We couldn't get an answer right now. Please try again.";
-const IDLE_STATE = { status: 'idle', question: '', answer: '', errorMessage: '' };
+const IDLE_STATE = {
+  status: 'idle',
+  question: '',
+  answer: '',
+  evidence: [],
+  matchingReviewIds: [],
+  errorMessage: '',
+};
 
 export function useAskQuestion(productId) {
   const [state, setState] = useState({ ...IDLE_STATE, productId });
@@ -32,7 +39,19 @@ export function useAskQuestion(productId) {
           return false;
         }
         const answer = typeof result?.answer === 'string' ? result.answer : '';
-        setState({ ...IDLE_STATE, productId, status: 'success', question, answer });
+        const evidence = Array.isArray(result?.evidence) ? result.evidence : [];
+        const matchingReviewIds = Array.isArray(result?.matchingReviewIds)
+          ? result.matchingReviewIds
+          : [];
+        setState({
+          ...IDLE_STATE,
+          productId,
+          status: 'success',
+          question,
+          answer,
+          evidence,
+          matchingReviewIds,
+        });
         return true;
       } catch (error) {
         if (latestRequest.current !== requestId) {
@@ -63,6 +82,8 @@ export function useAskQuestion(productId) {
     question: current.question,
     answer: current.answer,
     errorMessage: current.errorMessage,
+    evidence: current.evidence,
+    matchingReviewIds: current.matchingReviewIds,
     ask,
     reset,
   };
