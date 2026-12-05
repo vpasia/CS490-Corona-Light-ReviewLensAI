@@ -180,7 +180,11 @@ test('returns an insufficient-evidence answer as a normal success', async () => 
         .send({ question });
     expect(response.status).toBe(200);
     expect(response.body).toEqual({
-        data: { answer: expect.stringContaining('0 of 1 saved review') },
+        data: {
+            answer: expect.stringContaining('0 of 1 saved review'),
+            evidence: [],
+            matchingReviewIds: [],
+        },
     });
     expect(response.body.data.answer).toContain(question);
 });
@@ -309,7 +313,19 @@ test.each(entityScopeCases)(
         } else {
             expect(response.body.data).toEqual({
                 answer: expect.stringContaining('stopped working'),
+                evidence: [
+                    {
+                        reviewId: 'saved',
+                        rating: 2,
+                        theme: expect.any(String),
+                        excerpt: expect.any(String),
+                    },
+                ],
+                matchingReviewIds: ['saved'],
             });
+            expect(OWNED_REVIEW).toContain(
+                response.body.data.evidence[0].excerpt
+            );
         }
         expect(generateContent).toHaveBeenCalledTimes(1);
 

@@ -3,6 +3,9 @@ import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { StarRating } from '@/components/ui/star-rating';
+
+import { ReviewItem } from './SavedReviewsList.jsx';
 
 function Unavailable({ reviewsStatus }) {
   if (reviewsStatus === 'loading') {
@@ -23,7 +26,97 @@ function Unavailable({ reviewsStatus }) {
   );
 }
 
-function AnswerArea({ status, question, answer, errorMessage }) {
+function SupportingEvidence({ evidence, reviewsById }) {
+  if (evidence.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="text-sm font-semibold text-[#1F1F1F]">Supporting evidence</h3>
+      <ul aria-label="Supporting evidence" className="flex flex-col gap-2">
+        {evidence.map((item) => {
+          const review = reviewsById.get(item.reviewId);
+          return (
+            <li
+              key={item.reviewId}
+              className="flex flex-col gap-2 rounded-lg border border-[#E5E5E5] p-3 text-sm"
+            >
+              <blockquote className="break-words text-[#1F1F1F]">“{item.excerpt}”</blockquote>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#6B6B6B]">
+                {typeof item.rating === 'number' && <StarRating rating={item.rating} />}
+                {review?.reviewerName && <span>{review.reviewerName}</span>}
+                {item.theme && <span>Theme: {item.theme}</span>}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function MatchingReviews({ matchingReviewIds, reviewsById, totalCount }) {
+  const [open, setOpen] = useState(false);
+  const matches = matchingReviewIds.map((id) => reviewsById.get(id)).filter(Boolean);
+
+  if (matches.length === 0) {
+    return null;
+  }
+
+  const noun = totalCount === 1 ? 'review' : 'reviews';
+
+  return (
+    <div className="flex flex-col items-start gap-3">
+      <p className="text-sm text-[#6B6B6B]">
+        ReviewLens found {matches.length} of {totalCount} saved {noun} relevant to this question.
+      </p>
+      <Button
+        type="button"
+        variant="outline"
+        className="h-10 px-4"
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
+      >
+        {open ? 'Hide matching reviews' : `Show matching reviews (${matches.length})`}
+      </Button>
+      {open && (
+        <ul
+          aria-label="Reviews matching this question"
+          className="flex w-full flex-col rounded-lg border border-[#E5E5E5] p-4"
+        >
+          {matches.map((review) => (
+            <ReviewItem key={review.reviewId} review={review} />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function AnswerEvidence({ evidence = [], matchingReviewIds = [], reviewsById, totalCount }) {
+  return (
+    <>
+      <SupportingEvidence evidence={evidence} reviewsById={reviewsById} />
+      <MatchingReviews
+        matchingReviewIds={matchingReviewIds}
+        reviewsById={reviewsById}
+        totalCount={totalCount}
+      />
+    </>
+  );
+}
+
+function AnswerArea({
+  status,
+  question,
+  answer,
+  evidence,
+  matchingReviewIds,
+  reviewsById,
+  totalCount,
+  errorMessage,
+}) {
   if (status === 'loading') {
     return (
       <p className="flex items-center gap-2 text-sm text-[#6B6B6B]">
@@ -44,9 +137,17 @@ function AnswerArea({ status, question, answer, errorMessage }) {
 
   if (status === 'success') {
     return (
-      <div className="flex flex-col gap-2 rounded-lg bg-[#F5F5F5] p-4 text-sm">
-        <p className="font-medium text-[#1F1F1F]">{question}</p>
-        <p className="whitespace-pre-line text-[#1F1F1F]">{answer}</p>
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-2 rounded-lg bg-[#F5F5F5] p-4 text-sm">
+          <p className="font-medium text-[#1F1F1F]">{question}</p>
+          <p className="whitespace-pre-line text-[#1F1F1F]">{answer}</p>
+        </div>
+        <AnswerEvidence
+          evidence={evidence}
+          matchingReviewIds={matchingReviewIds}
+          reviewsById={reviewsById}
+          totalCount={totalCount}
+        />
       </div>
     );
   }
@@ -61,6 +162,9 @@ export default function AskPanel({
   status,
   question,
   answer,
+  evidence = [],
+  matchingReviewIds = [],
+  reviews = [],
   errorMessage,
   onAsk,
   history = [],
@@ -71,6 +175,7 @@ export default function AskPanel({
   const [draft, setDraft] = useState('');
   const canAsk = reviewsStatus === 'ready' && reviewCount > 0;
   const isLoading = status === 'loading';
+  const reviewsById = new Map(reviews.map((review) => [review.reviewId, review]));
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -106,18 +211,23 @@ export default function AskPanel({
         <p className="text-sm text-[#6B6B6B]">Loading previous questions…</p>
       )}
       {history.map((entry) => (
-        <div
-          key={entry.exchangeId}
-          className="flex flex-col gap-2 rounded-lg bg-[#F5F5F5] p-4 text-sm"
-        >
-          <p className="font-medium text-[#1F1F1F]">{entry.question}</p>
-          {entry.outOfScope && <span className="text-[#D97706]">Outside these reviews</span>}
-          {currentDatasetVersion &&
-            entry.datasetVersion &&
-            entry.datasetVersion !== currentDatasetVersion && (
-              <span className="text-[#6B6B6B]">Answered using earlier reviews</span>
-            )}
-          <p className="whitespace-pre-line text-[#1F1F1F]">{entry.answer}</p>
+        <div key={entry.exchangeId} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2 rounded-lg bg-[#F5F5F5] p-4 text-sm">
+            <p className="font-medium text-[#1F1F1F]">{entry.question}</p>
+            {entry.outOfScope && <span className="text-[#D97706]">Outside these reviews</span>}
+            {currentDatasetVersion &&
+              entry.datasetVersion &&
+              entry.datasetVersion !== currentDatasetVersion && (
+                <span className="text-[#6B6B6B]">Answered using earlier reviews</span>
+              )}
+            <p className="whitespace-pre-line text-[#1F1F1F]">{entry.answer}</p>
+          </div>
+          <AnswerEvidence
+            evidence={entry.evidence}
+            matchingReviewIds={entry.matchingReviewIds}
+            reviewsById={reviewsById}
+            totalCount={reviews.length}
+          />
         </div>
       ))}
 
@@ -149,6 +259,10 @@ export default function AskPanel({
               }
               question={question}
               answer={answer}
+              evidence={evidence}
+              matchingReviewIds={matchingReviewIds}
+              reviewsById={reviewsById}
+              totalCount={reviews.length}
               errorMessage={errorMessage}
             />
           </div>

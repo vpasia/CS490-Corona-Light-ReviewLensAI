@@ -4,6 +4,28 @@ import { getOwnedProduct, requireOwner } from './ownership.js';
 
 const PAGE_SIZE = 100;
 
+function cleanEvidence(value) {
+    if (!Array.isArray(value)) return [];
+    return value
+        .filter(
+            (item) =>
+                typeof item?.reviewId === 'string' &&
+                typeof item?.excerpt === 'string'
+        )
+        .map((item) => ({
+            reviewId: item.reviewId,
+            rating: typeof item.rating === 'number' ? item.rating : null,
+            theme: typeof item.theme === 'string' ? item.theme : '',
+            excerpt: item.excerpt,
+        }));
+}
+
+function cleanReviewIds(value) {
+    return Array.isArray(value)
+        ? value.filter((reviewId) => typeof reviewId === 'string')
+        : [];
+}
+
 function asExchange(snapshot) {
     const data = snapshot.data();
     return {
@@ -12,6 +34,8 @@ function asExchange(snapshot) {
         answer: data.answer,
         outOfScope: data.outOfScope === true,
         datasetVersion: data.datasetVersion,
+        evidence: cleanEvidence(data.evidence),
+        matchingReviewIds: cleanReviewIds(data.matchingReviewIds),
         createdAt:
             data.createdAt.toDate?.().toISOString() ??
             new Date(data.createdAt).toISOString(),
@@ -79,6 +103,8 @@ export async function saveQaExchange(uid, productId, exchange, db = getDb()) {
     }
     const ref = db.collection(`products/${productId}/qaExchanges`).doc();
     const createdAt = new Date();
+    const evidence = cleanEvidence(exchange.evidence);
+    const matchingReviewIds = cleanReviewIds(exchange.matchingReviewIds);
     await db.runTransaction(async (tx) => {
         requireOwner(
             await tx.get(db.collection('products').doc(productId)),
@@ -91,6 +117,8 @@ export async function saveQaExchange(uid, productId, exchange, db = getDb()) {
             answer: exchange.answer,
             outOfScope: exchange.outOfScope === true,
             datasetVersion: exchange.datasetVersion,
+            evidence,
+            matchingReviewIds,
             createdAt,
         });
     });
@@ -100,6 +128,8 @@ export async function saveQaExchange(uid, productId, exchange, db = getDb()) {
         answer: exchange.answer,
         outOfScope: exchange.outOfScope === true,
         datasetVersion: exchange.datasetVersion,
+        evidence,
+        matchingReviewIds,
         createdAt: createdAt.toISOString(),
     };
 }
