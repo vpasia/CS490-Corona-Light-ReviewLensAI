@@ -70,3 +70,11 @@ export async function deleteProduct(productId) {
   });
   return response?.data ?? null;
 }
+
+export async function renameProduct(productId, productName) {
+  const response = await apiRequest(`/api/products/${encodeURIComponent(productId)}`, {
+    method: 'PATCH',
+    body: { productName },
+  });
+  return response?.data ?? null;
+}
