@@ -23,6 +23,57 @@ function renderPanel(props = {}) {
 }
 
 describe('AskPanel', () => {
+  it('shows persisted history even when reviews are unavailable', () => {
+    renderPanel({
+      reviewsStatus: 'error',
+      reviewCount: 0,
+      history: [
+        {
+          exchangeId: 'e1',
+          question: 'Earlier question',
+          answer: 'Earlier answer',
+          outOfScope: false,
+          datasetVersion: 'v1',
+        },
+        {
+          exchangeId: 'e2',
+          question: 'Weather?',
+          answer: 'Outside scope.',
+          outOfScope: true,
+          datasetVersion: 'v1',
+        },
+      ],
+      currentDatasetVersion: 'v2',
+    });
+    expect(screen.getByText('Earlier question')).toBeInTheDocument();
+    expect(screen.getByText('Earlier answer')).toBeInTheDocument();
+    expect(screen.getByText('Weather?')).toBeInTheDocument();
+    expect(screen.getByText('Outside these reviews')).toBeInTheDocument();
+    expect(screen.getAllByText('Answered using earlier reviews')).toHaveLength(2);
+    expect(screen.queryByLabelText('Your question')).not.toBeInTheDocument();
+  });
+
+  it('does not repeat the latest answer after it appears in saved history', () => {
+    renderPanel({
+      status: 'success',
+      question: 'Q',
+      answer: 'A',
+      history: [{ exchangeId: 'e1', question: 'Q', answer: 'A', datasetVersion: 'v1' }],
+      currentDatasetVersion: 'v1',
+    });
+    expect(screen.getAllByText('Q')).toHaveLength(1);
+    expect(screen.getAllByText('A')).toHaveLength(1);
+  });
+  it('does not claim an older dataset while current reviews are still loading', () => {
+    renderPanel({
+      reviewsStatus: 'loading',
+      reviewCount: 0,
+      history: [{ exchangeId: 'e1', question: 'Q', answer: 'A', datasetVersion: 'v1' }],
+      currentDatasetVersion: null,
+    });
+    expect(screen.getByText('A')).toBeInTheDocument();
+    expect(screen.queryByText('Answered using earlier reviews')).not.toBeInTheDocument();
+  });
   it('names the active product (S2-009, S2-018)', () => {
     renderPanel();
     expect(screen.getByText('Wireless Earbuds')).toBeInTheDocument();

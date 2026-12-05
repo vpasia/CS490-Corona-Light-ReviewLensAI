@@ -105,6 +105,7 @@ export async function buildReviewContext(
     if (fullCount <= tokenLimit) {
         return Object.freeze({
             productId,
+            datasetVersion: dataset.datasetVersion,
             sourceReviewCount: reviews.length,
             sourceReviews,
             batches: Object.freeze([batch(reviews, fullCount, 1)]),
@@ -160,6 +161,7 @@ export async function buildReviewContext(
 
     return Object.freeze({
         productId,
+        datasetVersion: dataset.datasetVersion,
         sourceReviewCount: reviews.length,
         sourceReviews,
         batches: Object.freeze(batches),

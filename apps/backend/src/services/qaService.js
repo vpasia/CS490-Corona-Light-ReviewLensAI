@@ -1,6 +1,7 @@
 import { AppError } from '../utils/AppError.js';
 import { buildReviewContext } from './reviewContextService.js';
 import { getOwnedProduct } from './ownership.js';
+import { saveQaExchange } from './qaHistoryService.js';
 import { countGeminiTokens } from './geminiTokenCounter.js';
 import {
     ANALYSIS_OUTPUT_TOKEN_LIMIT,
@@ -383,22 +384,36 @@ export async function answerQuestion(
             }
         }
     }
+    let result;
     if (allBatchesOutOfScope) {
-        return {
+        result = {
             answer: 'I can help with the supplied reviews for the active target. What would you like to know about those reviews?',
             outOfScope: true,
         };
-    }
-    return {
-        answer: renderAnswer(
-            question,
-            [...groups.values()].sort(
-                (left, right) => right.reviewIds.size - left.reviewIds.size
+    } else {
+        result = {
+            answer: renderAnswer(
+                question,
+                [...groups.values()].sort(
+                    (left, right) => right.reviewIds.size - left.reviewIds.size
+                ),
+                context.sourceReviewCount,
+                directReviewIds,
+                relatedReviewIds,
+                reviewStances
             ),
-            context.sourceReviewCount,
-            directReviewIds,
-            relatedReviewIds,
-            reviewStances
-        ),
-    };
+        };
+    }
+    await saveQaExchange(
+        uid,
+        productId,
+        {
+            question,
+            answer: result.answer,
+            outOfScope: result.outOfScope === true,
+            datasetVersion: context.datasetVersion,
+        },
+        db
+    );
+    return result;
 }
