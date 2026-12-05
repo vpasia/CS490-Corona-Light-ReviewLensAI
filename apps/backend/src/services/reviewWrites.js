@@ -38,7 +38,7 @@ export function stageReviewWrites(
         const ref = database.collection('reviews').doc();
         writer.set(ref, {
             ...review,
-            reviewId: ref.id,
+            reviewId: review.reviewId ?? ref.id,
             asin,
             cacheVersion: version,
             fetchedAtMs,

@@ -123,8 +123,8 @@ export async function ensurePrivateDataset(uid, productId, db) {
             asin,
             cache,
             reviews: rows.docs.map((doc) => ({
-                ...doc.data(),
                 reviewId: doc.id,
+                ...doc.data(),
             })),
         };
     });

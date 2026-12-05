@@ -84,8 +84,8 @@ export async function getReviewDataset(uid, productId, db) {
                 'Review data needs to be refreshed.'
             );
         const reviews = snapshot.docs.map((doc) => ({
-            ...doc.data(),
             reviewId: doc.id,
+            ...doc.data(),
         }));
         const averageRating =
             reviews.reduce((sum, review) => sum + review.rating, 0) /

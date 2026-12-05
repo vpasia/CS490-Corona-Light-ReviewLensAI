@@ -73,6 +73,11 @@ describe('SerpAPI review mapping', () => {
         );
     });
 
+    it('passes through a source review ID when present', () => {
+        const mapped = mapSerpApiReview({ text: 'A review', review_id: 'R1' });
+        assert.equal(mapped.sourceReviewId, 'R1');
+    });
+
     it('uses defaults for missing optional review fields', () => {
         const mapped = mapSerpApiReview({ text: 'A review' });
 

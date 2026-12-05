@@ -6,14 +6,18 @@ import { fetchSerpApiReviews } from './serpApiService.js';
 import { normalizeReviews } from './reviewNormalizer.js';
 import { prepareReviewRecords, stageReviewWrites } from './reviewWrites.js';
 import { validateReviewIdentity as validateIdentity } from './reviewService.js';
-import { datasetKey, deleteAnalysisDataset } from './analysisDatasetService.js';
+import {
+    datasetKey,
+    deleteAnalysisDataset,
+    privateReviewQuery,
+} from './analysisDatasetService.js';
 import {
     REVIEW_TTL_MS,
     LEASE_MS,
     productAsin,
     isFresh,
     clearLock,
-    deduplicateReviews,
+    reconcileReviews,
     cacheQuery,
     deleteQuery,
 } from './reviewCache.js';
@@ -209,9 +213,7 @@ export async function importReviews(uid, productId, options = {}) {
                 'NO_VALID_REVIEWS',
                 'No usable reviews returned.'
             );
-        const accepted = deduplicateReviews(
-            prepareReviewRecords(normalized.reviews)
-        );
+        const incoming = prepareReviewRecords(normalized.reviews);
         const result = {
             ingestionRunId: runRef.id,
             productId,
@@ -220,8 +222,8 @@ export async function importReviews(uid, productId, options = {}) {
             receivedCount,
             acceptedCount,
             rejectedCount,
-            savedCount: accepted.length,
-            reviewCount: accepted.length,
+            savedCount: 0,
+            reviewCount: 0,
             reused: false,
             error: null,
         };
@@ -241,13 +243,27 @@ export async function importReviews(uid, productId, options = {}) {
                     'INGESTION_SUPERSEDED',
                     'This import is no longer active.'
                 );
+            const priorQuery = product.privateDataset
+                ? privateReviewQuery(
+                      db,
+                      productId,
+                      product.privateDataset.version
+                  )
+                : cache.version &&
+                  cacheQuery(db, admission.asin, cache.version);
+            const previous = priorQuery
+                ? (await tx.get(priorQuery)).docs.map((doc) => doc.data())
+                : [];
+            const accepted = reconcileReviews(previous, incoming);
+            result.savedCount = accepted.length;
+            result.reviewCount = accepted.length;
             const fetchedAtMs = Date.now();
             if (product.privateDataset) {
                 for (const review of accepted) {
                     const ref = db.collection('analysisReviews').doc();
                     tx.set(ref, {
                         ...review,
-                        reviewId: ref.id,
+                        reviewId: review.reviewId ?? ref.id,
                         userId: uid,
                         productId,
                         datasetKey: datasetKey(productId, runRef.id),
