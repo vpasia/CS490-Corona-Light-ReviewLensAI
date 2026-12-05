@@ -1,6 +1,7 @@
 import { AppError } from '../utils/AppError.js';
 import { buildReviewContext } from './reviewContextService.js';
 import { getOwnedProduct } from './ownership.js';
+import { saveQaExchange } from './qaHistoryService.js';
 import { countGeminiTokens } from './geminiTokenCounter.js';
 import {
     ANALYSIS_OUTPUT_TOKEN_LIMIT,
@@ -411,31 +412,52 @@ export async function answerQuestion(
             }
         }
     }
+    let result;
     if (allBatchesOutOfScope) {
-        return {
+        result = {
             answer: 'I can help with the supplied reviews for the active target. What would you like to know about those reviews?',
             outOfScope: true,
         };
+    } else {
+        const sortedGroups = [...groups.values()].sort(
+            (left, right) => right.reviewIds.size - left.reviewIds.size
+        );
+        const ratings = new Map(
+            context.sourceReviews.map((review) => [
+                review.reviewId,
+                review.rating,
+            ])
+        );
+        result = {
+            answer: renderAnswer(
+                question,
+                sortedGroups,
+                context.sourceReviewCount,
+                directReviewIds,
+                relatedReviewIds,
+                reviewStances
+            ),
+            evidence: pickEvidence(sortedGroups, ratings),
+            matchingReviewIds: [
+                ...directReviewIds,
+                ...[...relatedReviewIds].filter(
+                    (id) => !directReviewIds.has(id)
+                ),
+            ],
+        };
     }
-    const sortedGroups = [...groups.values()].sort(
-        (left, right) => right.reviewIds.size - left.reviewIds.size
-    );
-    const ratings = new Map(
-        context.sourceReviews.map((review) => [review.reviewId, review.rating])
-    );
-    return {
-        answer: renderAnswer(
+    await saveQaExchange(
+        uid,
+        productId,
+        {
             question,
-            sortedGroups,
-            context.sourceReviewCount,
-            directReviewIds,
-            relatedReviewIds,
-            reviewStances
-        ),
-        evidence: pickEvidence(sortedGroups, ratings),
-        matchingReviewIds: [
-            ...directReviewIds,
-            ...[...relatedReviewIds].filter((id) => !directReviewIds.has(id)),
-        ],
-    };
+            answer: result.answer,
+            outOfScope: result.outOfScope === true,
+            datasetVersion: context.datasetVersion,
+            evidence: result.evidence,
+            matchingReviewIds: result.matchingReviewIds,
+        },
+        db
+    );
+    return result;
 }

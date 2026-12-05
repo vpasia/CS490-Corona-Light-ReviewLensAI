@@ -123,8 +123,8 @@ export async function ensurePrivateDataset(uid, productId, db) {
             asin,
             cache,
             reviews: rows.docs.map((doc) => ({
-                ...doc.data(),
                 reviewId: doc.id,
+                ...doc.data(),
             })),
         };
     });
@@ -154,6 +154,7 @@ export async function ensurePrivateDataset(uid, productId, db) {
             tx.update(db.collection('products').doc(productId), {
                 privateDataset: {
                     version,
+                    importVersion: cache.version,
                     reviewCount: reviews.length,
                     fetchedAtMs: cache.fetchedAtMs,
                     expiresAtMs: cache.expiresAtMs,

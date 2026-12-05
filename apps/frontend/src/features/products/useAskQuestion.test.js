@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '@/lib/api.js';
 
-import { askQuestion } from './productsApi.js';
+import { askQuestion, listQaHistory } from './productsApi.js';
 import { useAskQuestion } from './useAskQuestion.js';
 
 vi.mock('@/lib/firebase.js', () => ({ auth: {} }));
@@ -21,6 +21,31 @@ function deferred() {
 describe('useAskQuestion', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    listQaHistory.mockResolvedValue({ data: [], count: 0, nextCursor: null });
+  });
+
+  it('loads saved exchanges for the selected analysis after reopening', async () => {
+    listQaHistory.mockResolvedValue({
+      data: [{ exchangeId: 'e1', question: 'Old Q', answer: 'Old A' }],
+      count: 1,
+      nextCursor: null,
+    });
+    const { result } = renderHook(() => useAskQuestion('p1'));
+    await act(async () => {});
+    expect(result.current.history).toMatchObject([{ question: 'Old Q', answer: 'Old A' }]);
+  });
+  it('keeps readable exchanges when a later history refresh fails', async () => {
+    listQaHistory
+      .mockResolvedValueOnce({
+        data: [{ exchangeId: 'e1', question: 'Q', answer: 'A' }],
+        nextCursor: null,
+      })
+      .mockRejectedValueOnce(new Error('offline'));
+    const { result } = renderHook(() => useAskQuestion('p1'));
+    await act(async () => {});
+    await act(() => result.current.reloadHistory());
+    expect(result.current.history).toHaveLength(1);
+    expect(result.current.historyStatus).toBe('error');
   });
 
   it('starts idle', () => {
@@ -142,6 +167,22 @@ describe('useAskQuestion', () => {
 
     expect(result.current.status).toBe('idle');
     expect(result.current.answer).toBe('');
+  });
+
+  it('ignores a late answer after the workspace unmounts', async () => {
+    const slow = deferred();
+    askQuestion.mockReturnValue(slow.promise);
+    const { result, unmount } = renderHook(() => useAskQuestion('p1'));
+    let call;
+    act(() => {
+      call = result.current.ask('Q');
+    });
+    unmount();
+    await act(async () => {
+      slow.resolve({ answer: 'A' });
+      await call;
+    });
+    expect(listQaHistory).toHaveBeenCalledTimes(1);
   });
 
   it('ignores a late answer even after switching back to the same product (S2-019)', async () => {

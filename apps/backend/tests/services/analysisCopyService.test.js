@@ -57,6 +57,9 @@ describe('Save As analysis', () => {
     it('copies the ready reviews to a new owned target and preserves the original after cache change', async () => {
         const db = readyDb();
         const { productId } = await copyAnalysis('a', 'A', 'Copy', db);
+        expect((await getReviewDataset('a', 'A', db)).datasetVersion).toBe(
+            'v1'
+        );
         expect(productId).not.toBe('A');
         expect(db.data('products', productId)).toMatchObject({
             userId: 'a',
@@ -135,15 +138,12 @@ describe('Save As analysis', () => {
             const result = await originalTransaction(callback);
             transactions += 1;
             if (transactions === 1) {
-                await db
-                    .collection('reviews')
-                    .doc('R2')
-                    .set({
-                        asin,
-                        cacheVersion: 'v2',
-                        text: 'New review',
-                        rating: 2,
-                    });
+                await db.collection('reviews').doc('R2').set({
+                    asin,
+                    cacheVersion: 'v2',
+                    text: 'New review',
+                    rating: 2,
+                });
                 await db
                     .collection('reviewCaches')
                     .doc(asin)

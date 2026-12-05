@@ -38,14 +38,21 @@ export async function getReviewDataset(uid, productId, db) {
             await tx.get(database.collection('products').doc(productId)),
             uid
         );
-        if (product.privateDataset)
-            return readPrivateDataset(
+        if (product.privateDataset) {
+            const dataset = await readPrivateDataset(
                 tx,
                 database,
                 uid,
                 productId,
                 product.privateDataset
             );
+            return {
+                ...dataset,
+                datasetVersion:
+                    product.privateDataset.importVersion ??
+                    product.privateDataset.version,
+            };
+        }
         const asin = productAsin(product);
         const cache = (
             await tx.get(database.collection('reviewCaches').doc(asin))
@@ -55,7 +62,12 @@ export async function getReviewDataset(uid, productId, db) {
         const now = Date.now();
         if (!isFresh(cache, now)) {
             if (isExpired(cache, now))
-                return { reviews: [], status: 'expired', summary: null };
+                return {
+                    reviews: [],
+                    status: 'expired',
+                    summary: null,
+                    datasetVersion: cache.version,
+                };
             throw new AppError(
                 503,
                 'REVIEW_CACHE_UNAVAILABLE',
@@ -72,8 +84,8 @@ export async function getReviewDataset(uid, productId, db) {
                 'Review data needs to be refreshed.'
             );
         const reviews = snapshot.docs.map((doc) => ({
-            ...doc.data(),
             reviewId: doc.id,
+            ...doc.data(),
         }));
         const averageRating =
             reviews.reduce((sum, review) => sum + review.rating, 0) /
@@ -82,6 +94,7 @@ export async function getReviewDataset(uid, productId, db) {
             reviews,
             status: 'ready',
             summary: { reviewCount: reviews.length, averageRating },
+            datasetVersion: cache.version,
         };
     });
 }

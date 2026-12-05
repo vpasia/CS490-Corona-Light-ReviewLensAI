@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ApiError } from '@/lib/api';
 
-import { askQuestion } from './productsApi.js';
+import { askQuestion, listQaHistory } from './productsApi.js';
 
 const ASK_ERROR_MESSAGE = "We couldn't get an answer right now. Please try again.";
 const IDLE_STATE = {
@@ -14,12 +14,61 @@ const IDLE_STATE = {
   errorMessage: '',
 };
 
+async function fetchAllHistory(productId) {
+  const history = [];
+  let cursor = null;
+  do {
+    const response = await listQaHistory(productId, cursor);
+    history.push(...(response?.data ?? []));
+    cursor = response?.nextCursor ?? null;
+  } while (cursor);
+  return history;
+}
+
 export function useAskQuestion(productId) {
   const [state, setState] = useState({ ...IDLE_STATE, productId });
   const latestRequest = useRef(0);
+  const historyRequest = useRef(0);
+  const [historyState, setHistoryState] = useState({ productId, status: 'loading', history: [] });
+
+  const reloadHistory = useCallback(async () => {
+    const requestId = ++historyRequest.current;
+    setHistoryState((old) => ({
+      productId,
+      status: 'loading',
+      history: old.productId === productId ? old.history : [],
+    }));
+    try {
+      const history = await fetchAllHistory(productId);
+      if (historyRequest.current !== requestId) return;
+      setHistoryState({ productId, status: 'ready', history });
+    } catch {
+      if (historyRequest.current !== requestId) return;
+      setHistoryState((old) => ({
+        productId,
+        status: 'error',
+        history: old.productId === productId ? old.history : [],
+      }));
+    }
+  }, [productId]);
 
   useEffect(() => {
     latestRequest.current += 1;
+    const requestId = ++historyRequest.current;
+    fetchAllHistory(productId).then(
+      (history) => {
+        if (historyRequest.current === requestId)
+          setHistoryState({ productId, status: 'ready', history });
+      },
+      () => {
+        if (historyRequest.current === requestId)
+          setHistoryState({ productId, status: 'error', history: [] });
+      },
+    );
+    return () => {
+      historyRequest.current += 1;
+      latestRequest.current += 1;
+    };
   }, [productId]);
 
   const ask = useCallback(
@@ -52,6 +101,7 @@ export function useAskQuestion(productId) {
           evidence,
           matchingReviewIds,
         });
+        void reloadHistory();
         return true;
       } catch (error) {
         if (latestRequest.current !== requestId) {
@@ -67,7 +117,7 @@ export function useAskQuestion(productId) {
         return false;
       }
     },
-    [productId],
+    [productId, reloadHistory],
   );
 
   const reset = useCallback(() => {
@@ -84,6 +134,9 @@ export function useAskQuestion(productId) {
     errorMessage: current.errorMessage,
     evidence: current.evidence,
     matchingReviewIds: current.matchingReviewIds,
+    history: historyState.productId === productId ? historyState.history : [],
+    historyStatus: historyState.productId === productId ? historyState.status : 'loading',
+    reloadHistory,
     ask,
     reset,
   };

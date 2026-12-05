@@ -135,6 +135,7 @@
 | POST | /api/products/:productId/import-reviews | Ingest reviews via Canopy |
 | GET | /api/products/:productId/reviews | List stored reviews |
 | POST | /api/products/:productId/analyze | Ask a question about the reviews |
+| GET | /api/products/:productId/qa-history | List completed questions and ReviewLens responses for the owned analysis; returns `{ "data": [...], "count": number, "nextCursor": string or null }` |
 | GET | /api/products/:productId/analysis | Get the cached analysis |
 
    2. ENG-22: Success Responses

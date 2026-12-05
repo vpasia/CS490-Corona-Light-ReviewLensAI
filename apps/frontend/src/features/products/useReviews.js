@@ -10,6 +10,7 @@ const LOADING_STATE = {
   reviews: [],
   datasetStatus: null,
   summary: null,
+  datasetVersion: null,
   errorMessage: '',
 };
 
@@ -21,6 +22,7 @@ async function fetchReviewsState(productId) {
       reviews: Array.isArray(dataset?.reviews) ? dataset.reviews : [],
       datasetStatus: dataset?.status ?? 'notImported',
       summary: dataset?.status === 'ready' ? dataset.summary : null,
+      datasetVersion: dataset?.datasetVersion ?? null,
       errorMessage: '',
     };
   } catch (error) {
@@ -29,6 +31,7 @@ async function fetchReviewsState(productId) {
       reviews: [],
       datasetStatus: null,
       summary: null,
+      datasetVersion: null,
       errorMessage: error instanceof ApiError ? error.message : LOAD_ERROR_MESSAGE,
     };
   }

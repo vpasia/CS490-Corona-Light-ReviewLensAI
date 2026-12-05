@@ -17,8 +17,17 @@ export function memoryDb(seed = {}) {
         if (!maps.has(name)) maps.set(name, new Map());
         return maps.get(name);
     };
-    const copy = (value) =>
-        value === undefined ? undefined : structuredClone(value);
+    const copy = (value) => {
+        if (value === undefined || value === null) return value;
+        if (typeof value?.toDate === 'function') return value;
+        if (value instanceof Date) return new Date(value.getTime());
+        if (Array.isArray(value)) return value.map(copy);
+        if (typeof value === 'object')
+            return Object.fromEntries(
+                Object.entries(value).map(([key, item]) => [key, copy(item)])
+            );
+        return value;
+    };
     function snapshot(ref) {
         return {
             id: ref.id,
@@ -27,23 +36,53 @@ export function memoryDb(seed = {}) {
             data: () => copy(map(ref.name).get(ref.id)),
         };
     }
-    function query(name, filters = [], max = Infinity) {
+    function query(
+        name,
+        filters = [],
+        max = Infinity,
+        ordering = null,
+        after = null
+    ) {
         const q = {
             name,
             filters,
             max,
             where: (key, op, value) => {
                 if (op !== '==') throw new Error('Unsupported query');
-                return query(name, [...filters, [key, value]], max);
+                return query(
+                    name,
+                    [...filters, [key, value]],
+                    max,
+                    ordering,
+                    after
+                );
             },
-            limit: (n) => query(name, filters, n),
+            limit: (n) => query(name, filters, n, ordering, after),
+            orderBy: (key) => query(name, filters, max, key, after),
+            startAfter: (value) => query(name, filters, max, ordering, value),
             async get() {
+                const milliseconds = (value) =>
+                    value?.toMillis?.() ?? new Date(value).getTime();
+                const compare = (left, right) => {
+                    const a = milliseconds(left[1][ordering]);
+                    const b = milliseconds(right[1][ordering]);
+                    return a - b || left[0].localeCompare(right[0]);
+                };
+                const rows = [...map(name)]
+                    .filter(([, value]) =>
+                        filters.every(([k, v]) => value[k] === v)
+                    )
+                    .filter(
+                        ([, value]) =>
+                            !ordering || value[ordering] !== undefined
+                    );
+                if (ordering) rows.sort(compare);
+                const start = after
+                    ? rows.findIndex(([id]) => id === after.id) + 1
+                    : 0;
                 return {
-                    docs: [...map(name)]
-                        .filter(([, value]) =>
-                            filters.every(([k, v]) => value[k] === v)
-                        )
-                        .slice(0, max)
+                    docs: rows
+                        .slice(start, start + max)
                         .map(([id]) => snapshot(ref(name, id))),
                 };
             },

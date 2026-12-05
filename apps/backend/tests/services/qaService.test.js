@@ -119,6 +119,72 @@ async function parkingAnalysis(_question, evidence) {
 }
 
 describe('answers from owned saved review evidence', () => {
+    it('persists a completed answer with the dataset used to produce it', async () => {
+        const db = setup(['The item stopped working.']);
+        const result = await answerQuestion(
+            'owner',
+            'owned',
+            'What complaints appeared?',
+            options(db)
+        );
+        expect(db.docs('products/owned/qaExchanges')).toMatchObject([
+            {
+                userId: 'owner',
+                productId: 'owned',
+                question: 'What complaints appeared?',
+                answer: result.answer,
+                datasetVersion: 'active',
+                outOfScope: false,
+            },
+        ]);
+    });
+
+    it('does not save a failed answer or a foreign user question', async () => {
+        const db = setup(['The item stopped working.']);
+        await expect(
+            answerQuestion(
+                'owner',
+                'owned',
+                'What?',
+                options(
+                    db,
+                    jest
+                        .fn()
+                        .mockRejectedValue(new Error('provider unavailable'))
+                )
+            )
+        ).rejects.toThrow();
+        await expect(
+            answerQuestion('owner', 'foreign', 'What?', options(db))
+        ).rejects.toMatchObject({ code: 'PRODUCT_NOT_FOUND' });
+        expect(db.docs('products/owned/qaExchanges')).toHaveLength(0);
+    });
+
+    it('saves completed out-of-scope responses as part of the conversation', async () => {
+        const db = setup(['The item stopped working.']);
+        const analyzeBatch = jest.fn(async (_question, evidence) => ({
+            outOfScope: true,
+            reviews: JSON.parse(evidence).reviews.map((review) => ({
+                reviewId: review.reviewId,
+                partIndex: review.partIndex ?? 0,
+                themes: [],
+            })),
+        }));
+        const result = await answerQuestion(
+            'owner',
+            'owned',
+            'What is the weather?',
+            options(db, analyzeBatch)
+        );
+        expect(result.outOfScope).toBe(true);
+        expect(db.docs('products/owned/qaExchanges')).toMatchObject([
+            {
+                question: 'What is the weather?',
+                answer: result.answer,
+                outOfScope: true,
+            },
+        ]);
+    });
     it('does not add a product-claim warning to an open-ended theme answer', async () => {
         const { answer } = await answerQuestion(
             'owner',
@@ -1066,6 +1132,30 @@ describe('supporting evidence and matching reviews (S3-013, S3-014)', () => {
             },
         ]);
         expect(result.matchingReviewIds).toEqual(['review-1']);
+    });
+
+    it('saves the evidence and matching review IDs with the history entry', async () => {
+        const db = setup(['The item stopped working.']);
+        const result = await answerQuestion(
+            'owner',
+            'owned',
+            'What complaints appeared?',
+            options(db)
+        );
+        expect(db.docs('products/owned/qaExchanges')).toMatchObject([
+            {
+                answer: result.answer,
+                evidence: [
+                    {
+                        reviewId: 'review-1',
+                        rating: 2,
+                        theme: 'Stopped working',
+                        excerpt: 'stopped working',
+                    },
+                ],
+                matchingReviewIds: ['review-1'],
+            },
+        ]);
     });
 
     it('returns no evidence and no matches when no review addresses the question', async () => {

@@ -32,6 +32,7 @@ export async function listReviews(productId) {
     reviews: response?.data ?? [],
     status: response?.status ?? 'notImported',
     summary: response?.summary ?? null,
+    datasetVersion: response?.datasetVersion ?? null,
   };
 }
 
@@ -56,6 +57,11 @@ export async function askQuestion(productId, question) {
     body: { question },
   });
   return response?.data ?? null;
+}
+
+export async function listQaHistory(productId, cursor = null) {
+  const path = `/api/products/${encodeURIComponent(productId)}/qa-history`;
+  return apiRequest(cursor ? `${path}?cursor=${encodeURIComponent(cursor)}` : path);
 }
 
 export async function deleteProduct(productId) {

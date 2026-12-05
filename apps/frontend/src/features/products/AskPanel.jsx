@@ -94,13 +94,27 @@ function MatchingReviews({ matchingReviewIds, reviewsById, totalCount }) {
   );
 }
 
+function AnswerEvidence({ evidence = [], matchingReviewIds = [], reviewsById, totalCount }) {
+  return (
+    <>
+      <SupportingEvidence evidence={evidence} reviewsById={reviewsById} />
+      <MatchingReviews
+        matchingReviewIds={matchingReviewIds}
+        reviewsById={reviewsById}
+        totalCount={totalCount}
+      />
+    </>
+  );
+}
+
 function AnswerArea({
   status,
   question,
   answer,
   evidence,
   matchingReviewIds,
-  reviews,
+  reviewsById,
+  totalCount,
   errorMessage,
 }) {
   if (status === 'loading') {
@@ -122,18 +136,17 @@ function AnswerArea({
   }
 
   if (status === 'success') {
-    const reviewsById = new Map(reviews.map((review) => [review.reviewId, review]));
     return (
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-2 rounded-lg bg-[#F5F5F5] p-4 text-sm">
           <p className="font-medium text-[#1F1F1F]">{question}</p>
           <p className="whitespace-pre-line text-[#1F1F1F]">{answer}</p>
         </div>
-        <SupportingEvidence evidence={evidence} reviewsById={reviewsById} />
-        <MatchingReviews
+        <AnswerEvidence
+          evidence={evidence}
           matchingReviewIds={matchingReviewIds}
           reviewsById={reviewsById}
-          totalCount={reviews.length}
+          totalCount={totalCount}
         />
       </div>
     );
@@ -154,10 +167,15 @@ export default function AskPanel({
   reviews = [],
   errorMessage,
   onAsk,
+  history = [],
+  historyStatus = 'ready',
+  onRetryHistory,
+  currentDatasetVersion,
 }) {
   const [draft, setDraft] = useState('');
   const canAsk = reviewsStatus === 'ready' && reviewCount > 0;
   const isLoading = status === 'loading';
+  const reviewsById = new Map(reviews.map((review) => [review.reviewId, review]));
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -181,6 +199,38 @@ export default function AskPanel({
         </p>
       </div>
 
+      {historyStatus === 'error' && (
+        <div role="alert" className="text-sm text-[#DC2626]">
+          Couldn’t load previous questions.{' '}
+          <Button type="button" onClick={onRetryHistory}>
+            Try again
+          </Button>
+        </div>
+      )}
+      {historyStatus === 'loading' && (
+        <p className="text-sm text-[#6B6B6B]">Loading previous questions…</p>
+      )}
+      {history.map((entry) => (
+        <div key={entry.exchangeId} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2 rounded-lg bg-[#F5F5F5] p-4 text-sm">
+            <p className="font-medium text-[#1F1F1F]">{entry.question}</p>
+            {entry.outOfScope && <span className="text-[#D97706]">Outside these reviews</span>}
+            {currentDatasetVersion &&
+              entry.datasetVersion &&
+              entry.datasetVersion !== currentDatasetVersion && (
+                <span className="text-[#6B6B6B]">Answered using earlier reviews</span>
+              )}
+            <p className="whitespace-pre-line text-[#1F1F1F]">{entry.answer}</p>
+          </div>
+          <AnswerEvidence
+            evidence={entry.evidence}
+            matchingReviewIds={entry.matchingReviewIds}
+            reviewsById={reviewsById}
+            totalCount={reviews.length}
+          />
+        </div>
+      ))}
+
       {canAsk ? (
         <>
           <form onSubmit={handleSubmit} className="flex flex-col gap-2 sm:flex-row">
@@ -201,12 +251,18 @@ export default function AskPanel({
 
           <div aria-live="polite">
             <AnswerArea
-              status={status}
+              status={
+                status === 'success' &&
+                history.some((entry) => entry.question === question && entry.answer === answer)
+                  ? 'idle'
+                  : status
+              }
               question={question}
               answer={answer}
               evidence={evidence}
               matchingReviewIds={matchingReviewIds}
-              reviews={reviews}
+              reviewsById={reviewsById}
+              totalCount={reviews.length}
               errorMessage={errorMessage}
             />
           </div>

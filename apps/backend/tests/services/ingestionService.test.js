@@ -92,6 +92,12 @@ describe('shared ASIN ingestion', () => {
         expect(
             (await getReviews('a', copyId, db)).map((review) => review.text)
         ).toEqual(['Great sound']);
+        expect(await getIngestionRuns('a', copyId, db)).toContainEqual(
+            expect.objectContaining({
+                status: 'failed',
+                error: { code: 'INTERNAL_ERROR', message: expect.any(String) },
+            })
+        );
     });
     it('keeps a copied analysis current when the successful import acknowledgement is lost', async () => {
         const db = setup();
@@ -182,6 +188,36 @@ describe('shared ASIN ingestion', () => {
         });
         expect(result).toMatchObject({ acceptedCount: 4, savedCount: 2 });
         expect(db.docs('reviews')).toHaveLength(2);
+    });
+    it('updates a matching source review across batches without changing its identity', async () => {
+        const db = setup();
+        await importReviews('a', 'A', {
+            db,
+            fetchReviews: async () => [record, record],
+        });
+        const [previous] = await getReviews('a', 'A', db);
+        const past = Date.now() - REVIEW_TTL_MS;
+        await db
+            .collection('reviewCaches')
+            .doc(asin)
+            .update({
+                fetchedAtMs: past,
+                expiresAtMs: past + REVIEW_TTL_MS,
+            });
+        const edited = { ...record, text: 'Updated sound review', rating: 4 };
+        await importReviews('a', 'A', {
+            db,
+            fetchReviews: async () => [edited, edited],
+        });
+        expect(await getReviews('a', 'A', db)).toEqual([
+            expect.objectContaining({
+                reviewId: previous.reviewId,
+                sourceReviewId: 'R1',
+                text: edited.text,
+                rating: 4,
+            }),
+        ]);
+        expect(db.docs('reviews')).toHaveLength(1);
     });
     it('rejects a missing, foreign or deleting product before requesting reviews or creating a run', async () => {
         for (const productId of ['missing', 'B', 'A']) {

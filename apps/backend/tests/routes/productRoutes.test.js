@@ -31,6 +31,40 @@ beforeEach(() => {
     getFirebaseAuth.mockReturnValue({ verifyIdToken });
 });
 
+test('Q&A history returns only the selected owner’s completed exchanges', async () => {
+    db = memoryDb({
+        products: { A: { userId: 'user-A' } },
+        'products/A/qaExchanges': {
+            Q1: {
+                userId: 'user-A',
+                productId: 'A',
+                question: 'How is it?',
+                answer: 'Good.',
+                outOfScope: false,
+                datasetVersion: 'v1',
+                createdAt: new Date(),
+            },
+        },
+    });
+    verifyIdToken.mockImplementation(async (token) => ({
+        uid: token === 'token-A' ? 'user-A' : 'user-B',
+    }));
+    const owned = await request(app)
+        .get('/api/products/A/qa-history')
+        .set('Authorization', 'Bearer token-A');
+    expect(owned.status).toBe(200);
+    expect(owned.body.data[0]).toMatchObject({
+        question: 'How is it?',
+        answer: 'Good.',
+    });
+    const foreign = await request(app)
+        .get('/api/products/A/qa-history')
+        .set('Authorization', 'Bearer token-B');
+    expect(foreign.status).toBe(404);
+    const invalidCursor = await request(app).get('/api/products/A/qa-history?cursor[]=bad').set('Authorization', 'Bearer token-A');
+    expect(invalidCursor.status).toBe(400);
+});
+
 test('Save As creates an owned copy and hides a foreign source', async () => {
     const asin = 'B012345678';
     const now = Date.now();
@@ -225,6 +259,7 @@ test('review route distinguishes expired from never imported data', async () => 
         data: [],
         status: 'expired',
         summary: null,
+        datasetVersion: 'v1',
     });
     await db.collection('reviewCaches').doc(asin).delete();
     const initial = await request(app)
@@ -234,6 +269,7 @@ test('review route distinguishes expired from never imported data', async () => 
         data: [],
         status: 'notImported',
         summary: null,
+        datasetVersion: null,
     });
 });
 
