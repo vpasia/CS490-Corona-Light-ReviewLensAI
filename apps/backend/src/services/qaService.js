@@ -12,6 +12,7 @@ import {
 const MAX_INPUT_TOKENS = 16384;
 const MAX_EVIDENCE_TOKENS = 8192;
 const SCHEMA_RESERVE_TOKENS = ANALYSIS_OUTPUT_TOKEN_LIMIT;
+const MAX_EVIDENCE_ITEMS = 5;
 
 function analysisText(target, question, evidence, existingThemes) {
     const { systemInstruction, contents } = buildReviewAnalysisInput(
@@ -199,7 +200,7 @@ function renderAnswer(
             group.evidenceRelation === 'related' ? 'Related observation: ' : '';
         const examples = group.excerpts
             .slice(0, 2)
-            .map((excerpt) => `“${excerpt}”`)
+            .map(({ excerpt }) => `“${excerpt}”`)
             .join('; ');
         lines.push(
             `${relation}${label}${group.theme}: ${count} of ${total} saved ${noun}. For example: ${examples}.`
@@ -275,6 +276,30 @@ function renderAnswer(
             `The remaining ${total - directCount} saved ${total - directCount === 1 ? 'review does' : 'reviews do'} not directly address the question. These reports do not establish an overall answer to "${question}".`
         );
     return lines.join('\n');
+}
+
+function pickEvidence(sortedGroups, ratings) {
+    const ordered = [
+        ...sortedGroups.filter((group) => group.evidenceRelation === 'direct'),
+        ...sortedGroups.filter((group) => group.evidenceRelation !== 'direct'),
+    ];
+    const evidence = [];
+    const used = new Set();
+    for (let round = 0; round < MAX_EVIDENCE_ITEMS; round += 1) {
+        for (const group of ordered) {
+            const item = group.excerpts[round];
+            if (!item || used.has(item.reviewId)) continue;
+            if (evidence.length === MAX_EVIDENCE_ITEMS) return evidence;
+            used.add(item.reviewId);
+            evidence.push({
+                reviewId: item.reviewId,
+                rating: ratings.get(item.reviewId),
+                theme: group.theme,
+                excerpt: item.excerpt,
+            });
+        }
+    }
+    return evidence;
 }
 
 export async function answerQuestion(
@@ -379,8 +404,11 @@ export async function answerQuestion(
                 group.supportReviewIds.add(finding.reviewId);
             if (!group.reviewIds.has(finding.reviewId)) {
                 group.reviewIds.add(finding.reviewId);
-                if (group.excerpts.length < 2)
-                    group.excerpts.push(finding.excerpt);
+                if (group.excerpts.length < MAX_EVIDENCE_ITEMS)
+                    group.excerpts.push({
+                        reviewId: finding.reviewId,
+                        excerpt: finding.excerpt,
+                    });
             }
         }
     }
@@ -391,17 +419,31 @@ export async function answerQuestion(
             outOfScope: true,
         };
     } else {
+        const sortedGroups = [...groups.values()].sort(
+            (left, right) => right.reviewIds.size - left.reviewIds.size
+        );
+        const ratings = new Map(
+            context.sourceReviews.map((review) => [
+                review.reviewId,
+                review.rating,
+            ])
+        );
         result = {
             answer: renderAnswer(
                 question,
-                [...groups.values()].sort(
-                    (left, right) => right.reviewIds.size - left.reviewIds.size
-                ),
+                sortedGroups,
                 context.sourceReviewCount,
                 directReviewIds,
                 relatedReviewIds,
                 reviewStances
             ),
+            evidence: pickEvidence(sortedGroups, ratings),
+            matchingReviewIds: [
+                ...directReviewIds,
+                ...[...relatedReviewIds].filter(
+                    (id) => !directReviewIds.has(id)
+                ),
+            ],
         };
     }
     await saveQaExchange(
@@ -412,6 +454,8 @@ export async function answerQuestion(
             answer: result.answer,
             outOfScope: result.outOfScope === true,
             datasetVersion: context.datasetVersion,
+            evidence: result.evidence,
+            matchingReviewIds: result.matchingReviewIds,
         },
         db
     );

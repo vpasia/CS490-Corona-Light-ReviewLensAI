@@ -242,6 +242,28 @@ describe('useAskQuestion', () => {
     expect(result.current.status).toBe('idle');
     expect(result.current.answer).toBe('');
   });
+
+  it('keeps the supporting evidence and matching review IDs from the answer (S3-013, S3-014)', async () => {
+    const evidence = [{ reviewId: 'r1', rating: 2, theme: 'Battery', excerpt: 'died fast' }];
+    askQuestion.mockResolvedValue({ answer: 'A', evidence, matchingReviewIds: ['r1', 'r2'] });
+    const { result } = renderHook(() => useAskQuestion('p1'));
+
+    await act(() => result.current.ask('Q'));
+
+    expect(result.current.evidence).toEqual(evidence);
+    expect(result.current.matchingReviewIds).toEqual(['r1', 'r2']);
+  });
+
+  it('uses empty lists when an answer has no evidence (S3-013, S3-014)', async () => {
+    askQuestion.mockResolvedValue({ answer: 'Out of scope', outOfScope: true });
+    const { result } = renderHook(() => useAskQuestion('p1'));
+
+    await act(() => result.current.ask('Q'));
+
+    expect(result.current.evidence).toEqual([]);
+    expect(result.current.matchingReviewIds).toEqual([]);
+  });
+
   it('clears saved history and the current answer after successful deletion', async () => {
     listQaHistory.mockResolvedValue({
       data: [{ exchangeId: 'e1', question: 'Old question', answer: 'Old answer' }],
