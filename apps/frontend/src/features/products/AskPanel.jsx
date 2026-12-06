@@ -7,6 +7,8 @@ import { StarRating } from '@/components/ui/star-rating';
 
 import { ReviewItem } from './SavedReviewsList.jsx';
 
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+
 function Unavailable({ reviewsStatus }) {
   if (reviewsStatus === 'loading') {
     return <p className="text-sm text-[#6B6B6B]">Checking for saved reviews…</p>;
@@ -167,12 +169,16 @@ export default function AskPanel({
   reviews = [],
   errorMessage,
   onAsk,
+  onClearHistory,
+  clearHistoryStatus,
+  clearHistoryError,
   history = [],
   historyStatus = 'ready',
   onRetryHistory,
   currentDatasetVersion,
 }) {
   const [draft, setDraft] = useState('');
+  const [clearDialogOpen, setClearDialogOpen] = useState(false);
   const canAsk = reviewsStatus === 'ready' && reviewCount > 0;
   const isLoading = status === 'loading';
   const reviewsById = new Map(reviews.map((review) => [review.reviewId, review]));
@@ -209,6 +215,20 @@ export default function AskPanel({
       )}
       {historyStatus === 'loading' && (
         <p className="text-sm text-[#6B6B6B]">Loading previous questions…</p>
+      )}
+      {history.length > 0 && (
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setClearDialogOpen(true)}
+            disabled={clearHistoryStatus === 'loading'}
+          >
+            {clearHistoryStatus === 'loading'
+              ? 'Clearing...'
+              : 'Clear Q&A History'}
+          </Button>
+        </div>
       )}
       {history.map((entry) => (
         <div key={entry.exchangeId} className="flex flex-col gap-4">
@@ -267,9 +287,26 @@ export default function AskPanel({
             />
           </div>
         </>
-      ) : (
+        ) : (
         <Unavailable reviewsStatus={reviewsStatus} />
       )}
+
+      <ConfirmDialog
+        open={clearDialogOpen}
+        title="Clear Q&A History?"
+        description="This will permanently delete all saved questions and answers for this analysis. Your analysis and imported reviews will remain untouched."
+        confirmLabel="Clear History"
+        loadingLabel="Clearing..."
+        loading={clearHistoryStatus === 'loading'}
+        errorMessage={clearHistoryError}
+        onCancel={() => setClearDialogOpen(false)}
+        onConfirm={async () => {
+          const succeeded = await onClearHistory();
+          if (succeeded) {
+            setClearDialogOpen(false);
+          }
+        }}
+      />
     </section>
   );
 }

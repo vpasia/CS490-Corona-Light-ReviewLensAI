@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ApiError } from '@/lib/api';
 
-import { askQuestion, listQaHistory } from './productsApi.js';
+import { askQuestion, clearQaHistory, listQaHistory } from './productsApi.js';
 
 const ASK_ERROR_MESSAGE = "We couldn't get an answer right now. Please try again.";
 const IDLE_STATE = {
@@ -125,6 +125,22 @@ export function useAskQuestion(productId) {
     setState({ ...IDLE_STATE, productId });
   }, [productId]);
 
+  const clearHistory = useCallback(async () => {
+    try {
+      await clearQaHistory(productId);
+
+      latestRequest.current += 1;
+      historyRequest.current += 1;
+
+      setState({ ...IDLE_STATE, productId });
+      setHistoryState({ productId, status: 'ready', history: [] });
+
+      return true;
+    } catch {
+      return false;
+    }
+  }, [productId]);
+
   const current = state.productId === productId ? state : IDLE_STATE;
 
   return {
@@ -139,5 +155,6 @@ export function useAskQuestion(productId) {
     reloadHistory,
     ask,
     reset,
+    clearHistory,
   };
 }
