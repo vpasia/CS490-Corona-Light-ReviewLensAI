@@ -37,6 +37,7 @@ router.delete(
     '/:productId/qa-history',
     validateProductId,
     clearProductQaHistory
+);
 router.patch(
     '/:productId',
     validateProductId,
