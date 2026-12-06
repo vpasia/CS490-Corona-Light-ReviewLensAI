@@ -224,9 +224,7 @@ export default function AskPanel({
             onClick={() => setClearDialogOpen(true)}
             disabled={clearHistoryStatus === 'loading'}
           >
-            {clearHistoryStatus === 'loading'
-              ? 'Clearing...'
-              : 'Clear Q&A History'}
+            {clearHistoryStatus === 'loading' ? 'Clearing...' : 'Clear Q&A History'}
           </Button>
         </div>
       )}
@@ -287,7 +285,7 @@ export default function AskPanel({
             />
           </div>
         </>
-        ) : (
+      ) : (
         <Unavailable reviewsStatus={reviewsStatus} />
       )}
 
