@@ -1,19 +1,16 @@
+import { useContext } from 'react';
 import { useNavigate } from 'react-router';
 
+import { ProductsContext } from './productsContext.js';
 import { useProducts } from './useProducts.js';
 
-// Lets the user move between their own products from inside the workspace. The workspace page is
-// keyed by product ID, so choosing another product reloads that product's reviews, import status
-// and questions from scratch and nothing from the previous product stays on screen.
-export default function TargetSwitcher({ currentProductId }) {
+// Lets the user move between their own products from inside the workspace.
+function TargetSwitcherView({ currentProductId, status, products }) {
   const navigate = useNavigate();
-  const { status, products } = useProducts();
 
   const options = Array.isArray(products) ? products : [];
   const hasCurrent = options.some((product) => product.productId === currentProductId);
 
-  // Nothing to switch to, or we cannot say which product is active: show nothing instead of
-  // risking a selector that points at the wrong product.
   if (status !== 'ready' || options.length < 2 || !hasCurrent) {
     return null;
   }
@@ -40,8 +37,34 @@ export default function TargetSwitcher({ currentProductId }) {
         ))}
       </select>
       <p className="text-xs text-[#6B6B6B]">
-        Switching loads that product’s reviews, import status, and questions.
+        Switching loads that product&apos;s reviews, import status, and questions.
       </p>
     </div>
   );
+}
+
+// Outside the app shell, retain the original standalone behavior used by isolated consumers/tests.
+function StandaloneTargetSwitcher({ currentProductId }) {
+  const { status, products } = useProducts();
+
+  return (
+    <TargetSwitcherView currentProductId={currentProductId} status={status} products={products} />
+  );
+}
+
+// Inside AppShell, use the same product list as the sidebar.
+export default function TargetSwitcher({ currentProductId }) {
+  const shared = useContext(ProductsContext);
+
+  if (shared) {
+    return (
+      <TargetSwitcherView
+        currentProductId={currentProductId}
+        status={shared.status}
+        products={shared.products}
+      />
+    );
+  }
+
+  return <StandaloneTargetSwitcher currentProductId={currentProductId} />;
 }

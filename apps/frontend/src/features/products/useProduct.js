@@ -39,5 +39,9 @@ export function useProduct(productId) {
     setAttempt((current) => current + 1);
   }, []);
 
-  return { ...state, retry };
+  const refresh = useCallback(() => {
+    setAttempt((current) => current + 1);
+  }, []);
+
+  return { ...state, retry, refresh };
 }
