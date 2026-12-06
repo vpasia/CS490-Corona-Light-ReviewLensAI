@@ -14,6 +14,7 @@ import {
     getProductQaHistory,
 } from '../controllers/productController.js';
 import { validateProductId } from '../middleware/validateProductId.js';
+import { clearProductQaHistory } from '../controllers/productQaHistoryClearController.js';
 import { validateProductRename } from '../middleware/validateProductRename.js';
 import { validateProductInput } from '../middleware/validateProductInput.js';
 import { validateIngestionRunId } from '../middleware/validateIngestionRunId.js';
@@ -32,6 +33,11 @@ router.post(
 );
 router.get('/:productId', validateProductId, getProduct);
 router.delete('/:productId', validateProductId, removeProduct);
+router.delete(
+    '/:productId/qa-history',
+    validateProductId,
+    clearProductQaHistory
+);
 router.patch(
     '/:productId',
     validateProductId,

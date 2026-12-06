@@ -41,6 +41,8 @@ function ProductWorkspace({ productId }) {
   const reviews = useReviews(productId);
   const ingestion = useIngestionStatus(productId);
   const asker = useAskQuestion(productId);
+  const [clearHistoryStatus, setClearHistoryStatus] = useState('idle');
+  const [clearHistoryError, setClearHistoryError] = useState('');
 
   async function handleImport() {
     const succeeded = await importer.start();
@@ -48,6 +50,21 @@ function ProductWorkspace({ productId }) {
     if (succeeded) {
       reviews.reload();
     }
+  }
+
+  async function handleClearHistory() {
+    setClearHistoryStatus('loading');
+    setClearHistoryError('');
+
+    const succeeded = await asker.clearHistory();
+
+    setClearHistoryStatus(succeeded ? 'success' : 'error');
+
+    if (!succeeded) {
+      setClearHistoryError('Could not clear Q&A history. Please try again.');
+    }
+
+    return succeeded;
   }
 
   if (status === 'loading') {
@@ -178,6 +195,9 @@ function ProductWorkspace({ productId }) {
         historyStatus={asker.historyStatus}
         onRetryHistory={asker.reloadHistory}
         currentDatasetVersion={reviews.datasetVersion}
+        onClearHistory={handleClearHistory}
+        clearHistoryStatus={clearHistoryStatus}
+        clearHistoryError={clearHistoryError}
       />
 
       <DeleteProductButton product={product} />
