@@ -9,6 +9,7 @@ import { ApiError } from '@/lib/api.js';
 
 import AskPanel from './AskPanel.jsx';
 import DeleteProductButton from './DeleteProductButton.jsx';
+import EditableProductTitle from './EditableProductTitle.jsx';
 import ImportReviewsPanel from './ImportReviewsPanel.jsx';
 import IngestionStatusCard from './IngestionStatusCard.jsx';
 import ReviewSummaryCard from './ReviewSummaryCard.jsx';
@@ -35,7 +36,7 @@ function BackLink() {
 function ProductWorkspace({ productId }) {
   const navigate = useNavigate();
   const [saveAsOpen, setSaveAsOpen] = useState(false);
-  const { status, product, error, retry } = useProduct(productId);
+  const { status, product, error, retry, refresh } = useProduct(productId);
   const importer = useImportReviews(productId);
   const reviews = useReviews(productId);
   const ingestion = useIngestionStatus(productId);
@@ -108,7 +109,7 @@ function ProductWorkspace({ productId }) {
 
       <header className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-4">
-          <h1 className="text-2xl font-semibold text-[#1F1F1F]">{product.productName}</h1>
+          <EditableProductTitle product={product} onRenamed={refresh} />
           {reviews.datasetStatus === 'ready' && (
             <Button type="button" variant="outline" onClick={() => setSaveAsOpen(true)}>
               Save as
