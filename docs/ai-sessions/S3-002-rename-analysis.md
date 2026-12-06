@@ -25,3 +25,10 @@
 ## Review notes
 - Rename touches only `productName` and `updatedAt`. The source URL, ASIN, owner and review dataset are never written (S3-BR-002).
 - This changes Firestore access and authorization, so it needs the AI-29 security checklist and two human approvals.
+## Review follow-up (teammate comments)
+
+- **Prompt (summary):** Addressed two teammate review comments: move `renameProductName` into `productController.js` and synchronize the Active product dropdown after renaming.
+- **Response (summary):** Moved the rename handler into `productController.js`, updated the route import, and deleted `productRenameController.js`. Updated `TargetSwitcher` to use the shared `ProductsContext` inside AppShell while retaining its standalone fallback.
+- **Regression test:** Added `TargetSwitcherRename.test.jsx`, exercising the actual AppShell and checking that the selected dropdown option displays the new name after a rename.
+- **Verification:** All 8 TargetSwitcher tests passed. Frontend lint, coverage tests, and production build passed. Backend lint and coverage tests passed. `git diff --check` passed.
+- **Kept / changed:** Both teammate suggestions adopted. No unrelated ticket changes.

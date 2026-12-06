@@ -4,6 +4,7 @@ import {
     listProducts,
 } from '../services/productService.js';
 import { getOwnedProduct } from '../services/ownership.js';
+import { renameProduct } from '../services/productNameService.js';
 import { getReviewDataset } from '../services/reviewService.js';
 import { answerQuestion } from '../services/qaService.js';
 import { copyAnalysis } from '../services/analysisCopyService.js';
@@ -83,4 +84,13 @@ export async function getProductIngestionRun(req, res) {
         req.params.ingestionRunId
     );
     res.status(200).json({ data: run });
+}
+
+export async function renameProductName(req, res) {
+    const product = await renameProduct(
+        req.user.uid,
+        req.params.productId,
+        req.body.productName
+    );
+    res.status(200).json({ data: product });
 }

@@ -8,12 +8,12 @@ import {
     getProductIngestionRun,
     getProductIngestionRuns,
     removeProduct,
+    renameProductName,
     analyzeProduct,
     copyProductAnalysis,
 } from '../controllers/productController.js';
 import { validateProductId } from '../middleware/validateProductId.js';
 import { validateProductRename } from '../middleware/validateProductRename.js';
-import { renameProductName } from '../controllers/productRenameController.js';
 import { validateProductInput } from '../middleware/validateProductInput.js';
 import { validateIngestionRunId } from '../middleware/validateIngestionRunId.js';
 import { validateQuestion } from '../middleware/validateQuestion.js';
