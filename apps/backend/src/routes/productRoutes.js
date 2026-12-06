@@ -13,6 +13,7 @@ import {
     getProductQaHistory,
 } from '../controllers/productController.js';
 import { validateProductId } from '../middleware/validateProductId.js';
+import { clearProductQaHistory } from '../controllers/productQaHistoryClearController.js';
 import { validateProductInput } from '../middleware/validateProductInput.js';
 import { validateIngestionRunId } from '../middleware/validateIngestionRunId.js';
 import { validateQuestion } from '../middleware/validateQuestion.js';
@@ -30,6 +31,11 @@ router.post(
 );
 router.get('/:productId', validateProductId, getProduct);
 router.delete('/:productId', validateProductId, removeProduct);
+router.delete(
+    '/:productId/qa-history',
+    validateProductId,
+    clearProductQaHistory
+);
 router.get('/:productId/reviews', validateProductId, getProductReviews);
 router.get('/:productId/qa-history', validateProductId, validateQaHistoryCursor, getProductQaHistory);
 router.post(
