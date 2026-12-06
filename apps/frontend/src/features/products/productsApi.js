@@ -64,6 +64,13 @@ export async function listQaHistory(productId, cursor = null) {
   return apiRequest(cursor ? `${path}?cursor=${encodeURIComponent(cursor)}` : path);
 }
 
+export async function clearQaHistory(productId) {
+  return apiRequest(
+    `/api/products/${encodeURIComponent(productId)}/qa-history`,
+    { method: 'DELETE' },
+  );
+}
+
 export async function deleteProduct(productId) {
   const response = await apiRequest(`/api/products/${encodeURIComponent(productId)}`, {
     method: 'DELETE',
