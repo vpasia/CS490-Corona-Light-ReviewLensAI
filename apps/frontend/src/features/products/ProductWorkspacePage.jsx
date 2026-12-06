@@ -20,6 +20,7 @@ import { useImportReviews } from './useImportReviews.js';
 import { useIngestionStatus } from './useIngestionStatus.js';
 import { useProduct } from './useProduct.js';
 import { useReviews } from './useReviews.js';
+import ExportMarkdownButton from './ExportMarkdownButton.jsx';
 
 const PLATFORM_LABELS = { amazon: 'Amazon' };
 const LOAD_ERROR_MESSAGE = 'We couldn’t load this product right now. Please try again.';
@@ -178,6 +179,8 @@ function ProductWorkspace({ productId }) {
         onRetryHistory={asker.reloadHistory}
         currentDatasetVersion={reviews.datasetVersion}
       />
+
+      <ExportMarkdownButton product={product} reviews={reviews.reviews} history={asker.history || []} />
 
       <DeleteProductButton product={product} />
     </main>
