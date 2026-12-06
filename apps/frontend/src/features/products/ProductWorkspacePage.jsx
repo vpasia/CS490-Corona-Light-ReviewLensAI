@@ -204,7 +204,9 @@ function ProductWorkspace({ productId }) {
         clearHistoryError={clearHistoryError}
       />
 
-      <ExportMarkdownButton product={product} reviews={reviews.reviews} history={asker.history || []} />
+      {reviews.status === 'ready' && reviews.datasetStatus === 'ready' && asker.historyStatus !== 'loading' && (
+        <ExportMarkdownButton product={product} reviews={reviews.reviews} history={asker.history || []} />
+      )}
 
       <DeleteProductButton product={product} />
     </main>
