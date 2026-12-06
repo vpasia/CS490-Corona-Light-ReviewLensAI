@@ -258,6 +258,31 @@ describe('AskPanel', () => {
       expect(matches.getByText('Battery barely lasts an hour.')).toBeInTheDocument();
     });
 
+    it('does not look up current reviews for answers from an earlier dataset', () => {
+      renderPanel({
+        reviews: savedReviews,
+        currentDatasetVersion: 'v2',
+        history: [
+          {
+            exchangeId: 'e1',
+            question: 'Earlier battery question',
+            answer: 'Earlier battery answer',
+            datasetVersion: 'v1',
+            evidence: [
+              { reviewId: 'r1', rating: 2, theme: 'Battery life', excerpt: 'battery died fast' },
+            ],
+            matchingReviewIds: ['r1'],
+          },
+        ],
+      });
+
+      expect(screen.getByText('Answered using earlier reviews')).toBeInTheDocument();
+      expect(screen.getByText('“battery died fast”')).toBeInTheDocument();
+      expect(screen.queryByText('Sam')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /matching reviews/ })).not.toBeInTheDocument();
+      expect(screen.queryByText(/ReviewLens found/)).not.toBeInTheDocument();
+    });
+
     it('only lists matches that exist in the saved reviews', async () => {
       const user = userEvent.setup();
       renderPanel({ ...answered, evidence: [], matchingReviewIds: ['r3', 'not-saved'] });

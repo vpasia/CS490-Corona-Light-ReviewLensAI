@@ -9,6 +9,11 @@ import { ReviewItem } from './SavedReviewsList.jsx';
 
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 
+// Used for answers given with an earlier review dataset. A review can keep its ID after a
+// reimport but change its text, so those answers must not look up today's reviews: the saved
+// quotes and ratings still show, but reviewer names and "Show matching reviews" are hidden.
+const NO_CURRENT_REVIEWS = new Map();
+
 function Unavailable({ reviewsStatus }) {
   if (reviewsStatus === 'loading') {
     return <p className="text-sm text-[#6B6B6B]">Checking for saved reviews…</p>;
@@ -228,26 +233,31 @@ export default function AskPanel({
           </Button>
         </div>
       )}
-      {history.map((entry) => (
-        <div key={entry.exchangeId} className="flex flex-col gap-4">
-          <div className="flex flex-col gap-2 rounded-lg bg-[#F5F5F5] p-4 text-sm">
-            <p className="font-medium text-[#1F1F1F]">{entry.question}</p>
-            {entry.outOfScope && <span className="text-[#D97706]">Outside these reviews</span>}
-            {currentDatasetVersion &&
-              entry.datasetVersion &&
-              entry.datasetVersion !== currentDatasetVersion && (
+      {history.map((entry) => {
+        const fromEarlierReviews = Boolean(
+          currentDatasetVersion &&
+          entry.datasetVersion &&
+          entry.datasetVersion !== currentDatasetVersion,
+        );
+        return (
+          <div key={entry.exchangeId} className="flex flex-col gap-4">
+            <div className="flex flex-col gap-2 rounded-lg bg-[#F5F5F5] p-4 text-sm">
+              <p className="font-medium text-[#1F1F1F]">{entry.question}</p>
+              {entry.outOfScope && <span className="text-[#D97706]">Outside these reviews</span>}
+              {fromEarlierReviews && (
                 <span className="text-[#6B6B6B]">Answered using earlier reviews</span>
               )}
-            <p className="whitespace-pre-line text-[#1F1F1F]">{entry.answer}</p>
+              <p className="whitespace-pre-line text-[#1F1F1F]">{entry.answer}</p>
+            </div>
+            <AnswerEvidence
+              evidence={entry.evidence}
+              matchingReviewIds={entry.matchingReviewIds}
+              reviewsById={fromEarlierReviews ? NO_CURRENT_REVIEWS : reviewsById}
+              totalCount={reviews.length}
+            />
           </div>
-          <AnswerEvidence
-            evidence={entry.evidence}
-            matchingReviewIds={entry.matchingReviewIds}
-            reviewsById={reviewsById}
-            totalCount={reviews.length}
-          />
-        </div>
-      ))}
+        );
+      })}
 
       {canAsk ? (
         <>
