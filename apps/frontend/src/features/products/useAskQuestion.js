@@ -108,13 +108,19 @@ export function useAskQuestion(productId) {
 
   const clearHistory = useCallback(async () => {
     try {
-        await clearQaHistory(productId);
-        await reloadHistory();
-        return true;
+      await clearQaHistory(productId);
+
+      latestRequest.current += 1;
+      historyRequest.current += 1;
+
+      setState({ ...IDLE_STATE, productId });
+      setHistoryState({ productId, status: 'ready', history: [] });
+
+      return true;
     } catch {
-        return false;
+      return false;
     }
-  }, [productId, reloadHistory]);
+  }, [productId]);
 
   const current = state.productId === productId ? state : IDLE_STATE;
 

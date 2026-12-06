@@ -51,18 +51,20 @@ function ProductWorkspace({ productId }) {
     }
   }
 
-async function handleClearHistory() {
-  setClearHistoryStatus('loading');
-  setClearHistoryError('');
+  async function handleClearHistory() {
+    setClearHistoryStatus('loading');
+    setClearHistoryError('');
 
-  const succeeded = await asker.clearHistory();
+    const succeeded = await asker.clearHistory();
 
-  setClearHistoryStatus(succeeded ? 'success' : 'error');
+    setClearHistoryStatus(succeeded ? 'success' : 'error');
 
-  if (!succeeded) {
-    setClearHistoryError('Could not clear Q&A history. Please try again.');
+    if (!succeeded) {
+      setClearHistoryError('Could not clear Q&A history. Please try again.');
+    }
+
+    return succeeded;
   }
-}
 
   if (status === 'loading') {
     return (
