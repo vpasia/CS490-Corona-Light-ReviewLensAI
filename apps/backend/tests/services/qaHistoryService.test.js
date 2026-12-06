@@ -124,4 +124,59 @@ describe('owned Q&A history', () => {
             )
         ).toEqual(['Earlier', 'Later']);
     });
+
+    it('restores saved evidence and gives older entries empty evidence (S3-013, S3-014)', async () => {
+        const db = memoryDb({ products: { A: { userId: 'a' } } });
+        await db
+            .collection('products/A/qaExchanges')
+            .doc('old')
+            .set({
+                userId: 'a',
+                productId: 'A',
+                question: 'Old question',
+                answer: 'Old answer',
+                datasetVersion: 'v1',
+                createdAt: new Date('2026-01-01T00:00:00Z'),
+            });
+        await saveQaExchange(
+            'a',
+            'A',
+            {
+                question: 'New question',
+                answer: 'New answer',
+                datasetVersion: 'v1',
+                evidence: [
+                    {
+                        reviewId: 'r1',
+                        rating: 4,
+                        theme: 'Battery',
+                        excerpt: 'lasts all day',
+                    },
+                    { reviewId: 42, excerpt: 'not a real ID' },
+                ],
+                matchingReviewIds: ['r1', 'r2', null],
+            },
+            db
+        );
+
+        const history = (await listQaHistory('a', 'A', db)).data;
+
+        expect(history[0]).toMatchObject({
+            question: 'Old question',
+            evidence: [],
+            matchingReviewIds: [],
+        });
+        expect(history[1]).toMatchObject({
+            question: 'New question',
+            evidence: [
+                {
+                    reviewId: 'r1',
+                    rating: 4,
+                    theme: 'Battery',
+                    excerpt: 'lasts all day',
+                },
+            ],
+            matchingReviewIds: ['r1', 'r2'],
+        });
+    });
 });

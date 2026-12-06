@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '@/lib/api.js';
 
-import { askQuestion, listQaHistory } from './productsApi.js';
+import { askQuestion, clearQaHistory, listQaHistory } from './productsApi.js';
 import { useAskQuestion } from './useAskQuestion.js';
 
 vi.mock('@/lib/firebase.js', () => ({ auth: {} }));
@@ -241,5 +241,87 @@ describe('useAskQuestion', () => {
 
     expect(result.current.status).toBe('idle');
     expect(result.current.answer).toBe('');
+  });
+
+  it('keeps the supporting evidence and matching review IDs from the answer (S3-013, S3-014)', async () => {
+    const evidence = [{ reviewId: 'r1', rating: 2, theme: 'Battery', excerpt: 'died fast' }];
+    askQuestion.mockResolvedValue({ answer: 'A', evidence, matchingReviewIds: ['r1', 'r2'] });
+    const { result } = renderHook(() => useAskQuestion('p1'));
+
+    await act(() => result.current.ask('Q'));
+
+    expect(result.current.evidence).toEqual(evidence);
+    expect(result.current.matchingReviewIds).toEqual(['r1', 'r2']);
+  });
+
+  it('uses empty lists when an answer has no evidence (S3-013, S3-014)', async () => {
+    askQuestion.mockResolvedValue({ answer: 'Out of scope', outOfScope: true });
+    const { result } = renderHook(() => useAskQuestion('p1'));
+
+    await act(() => result.current.ask('Q'));
+
+    expect(result.current.evidence).toEqual([]);
+    expect(result.current.matchingReviewIds).toEqual([]);
+  });
+
+  it('clears saved history and the current answer after successful deletion', async () => {
+    listQaHistory.mockResolvedValue({
+      data: [{ exchangeId: 'e1', question: 'Old question', answer: 'Old answer' }],
+      nextCursor: null,
+    });
+    askQuestion.mockResolvedValue({ answer: 'Current answer' });
+    clearQaHistory.mockResolvedValue({});
+
+    const { result } = renderHook(() => useAskQuestion('p1'));
+
+    await act(async () => {});
+
+    await act(async () => {
+      await result.current.ask('Current question');
+    });
+
+    expect(result.current.answer).toBe('Current answer');
+
+    let succeeded;
+    await act(async () => {
+      succeeded = await result.current.clearHistory();
+    });
+
+    expect(succeeded).toBe(true);
+    expect(clearQaHistory).toHaveBeenCalledWith('p1');
+    expect(result.current.history).toEqual([]);
+    expect(result.current.historyStatus).toBe('ready');
+    expect(result.current.status).toBe('idle');
+    expect(result.current.question).toBe('');
+    expect(result.current.answer).toBe('');
+  });
+
+  it('preserves history and the current answer when deletion fails', async () => {
+    listQaHistory.mockResolvedValue({
+      data: [{ exchangeId: 'e1', question: 'Old question', answer: 'Old answer' }],
+      nextCursor: null,
+    });
+    askQuestion.mockResolvedValue({ answer: 'Current answer' });
+    clearQaHistory.mockRejectedValue(new Error('Deletion failed'));
+
+    const { result } = renderHook(() => useAskQuestion('p1'));
+
+    await act(async () => {});
+
+    await act(async () => {
+      await result.current.ask('Current question');
+    });
+
+    let succeeded;
+    await act(async () => {
+      succeeded = await result.current.clearHistory();
+    });
+
+    expect(succeeded).toBe(false);
+    expect(result.current.history).toEqual([
+      { exchangeId: 'e1', question: 'Old question', answer: 'Old answer' },
+    ]);
+    expect(result.current.question).toBe('Current question');
+    expect(result.current.answer).toBe('Current answer');
   });
 });
