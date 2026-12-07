@@ -1,18 +1,22 @@
 import { useState } from 'react';
+import { Link } from 'react-router';
 
 import { Button } from '@/components/ui/button';
 
 import { useAuth } from '../auth/useAuth.js';
 import CreateComparisonForm from '../comparisons/CreateComparisonForm.jsx';
+import SavedComparisonsList from '../comparisons/SavedComparisonsList.jsx';
+import { useComparisons } from '../comparisons/useComparisons.js';
 import AddProductForm from './AddProductForm.jsx';
 import ProductList from './ProductList.jsx';
 import { useSharedProducts } from './useSharedProducts.js';
 
 export default function HomePage() {
   const [comparisonOpen, setComparisonOpen] = useState(false);
-  const [savedName, setSavedName] = useState('');
+  const [saved, setSaved] = useState(null);
   const { user, logout } = useAuth();
   const { status, products, error, refresh, retry } = useSharedProducts();
+  const comparisons = useComparisons();
 
   return (
     <main className="mx-auto flex max-w-2xl flex-col gap-8 px-4 py-12">
@@ -41,11 +45,24 @@ export default function HomePage() {
             Create comparison
           </Button>
         )}
-        {savedName && (
+        {saved && (
           <p role="status" className="text-sm text-[#16A34A]">
-            Saved “{savedName}”.
+            Saved “{saved.name}”.{' '}
+            <Link
+              to={`/comparisons/${encodeURIComponent(saved.comparisonId)}`}
+              className="text-[#4F46E5] hover:underline"
+            >
+              Open comparison
+            </Link>
           </p>
         )}
+        <SavedComparisonsList
+          status={comparisons.status}
+          comparisons={comparisons.comparisons}
+          errorMessage={comparisons.errorMessage}
+          onRetry={comparisons.retry}
+          products={products}
+        />
       </section>
       {comparisonOpen && (
         <CreateComparisonForm
@@ -53,7 +70,8 @@ export default function HomePage() {
           onClose={() => setComparisonOpen(false)}
           onSaved={(saved) => {
             setComparisonOpen(false);
-            setSavedName(saved.name);
+            setSaved(saved);
+            comparisons.refresh();
           }}
         />
       )}

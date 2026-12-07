@@ -1,0 +1,132 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router';
+import { beforeEach, expect, it, vi } from 'vitest';
+
+import { ApiError } from '@/lib/api.js';
+
+import { getProduct, listReviews } from '../products/productsApi.js';
+import ComparisonPage from './ComparisonPage.jsx';
+import { getComparison } from './comparisonsApi.js';
+
+vi.mock('@/lib/firebase.js', () => ({ auth: {} }));
+vi.mock('firebase/auth', () => ({ signOut: vi.fn() }));
+vi.mock('../products/productsApi.js');
+vi.mock('./comparisonsApi.js');
+
+const comparison = {
+  comparisonId: 'C1',
+  name: 'Audio pair',
+  firstAnalysisId: 'A',
+  secondAnalysisId: 'B',
+  createdAt: '2026-03-01T12:00:00.000Z',
+};
+const products = {
+  A: { productId: 'A', productName: 'Headphones', platform: 'amazon' },
+  B: { productId: 'B', productName: 'Speaker', platform: 'amazon' },
+};
+const ratings = (...values) => values.map((rating, index) => ({ reviewId: `r${index}`, rating }));
+const ready = (reviews) => ({ reviews, status: 'ready', summary: null });
+const notFound = () => new ApiError({ status: 404, code: 'NOT_FOUND', message: 'Not found.' });
+
+function renderPage(id = 'C1') {
+  return render(
+    <MemoryRouter initialEntries={[`/comparisons/${id}`]}>
+      <Routes>
+        <Route path="/comparisons/:comparisonId" element={<ComparisonPage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  getComparison.mockResolvedValue(comparison);
+  getProduct.mockImplementation(async (id) => products[id]);
+  listReviews.mockImplementation(async (id) =>
+    id === 'A' ? ready(ratings(5, 5, 4)) : ready(ratings(3, 2)),
+  );
+});
+
+it('shows both analyses side by side with their key differences', async () => {
+  renderPage();
+  expect(screen.getByRole('status', { name: 'Loading comparison' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { level: 1, name: 'Audio pair' })).toBeInTheDocument();
+  expect(screen.getByText('Saved Mar 1, 2026')).toBeInTheDocument();
+  expect(getComparison).toHaveBeenCalledWith('C1');
+
+  const first = screen.getByRole('region', { name: 'Headphones' });
+  expect(within(first).getByText('4.7 out of 5')).toBeInTheDocument();
+  expect(within(first).getByText('100%')).toBeInTheDocument();
+  expect(within(first).getByRole('link', { name: 'Open this analysis' })).toHaveAttribute(
+    'href',
+    '/products/A/overview',
+  );
+  const second = screen.getByRole('region', { name: 'Speaker' });
+  expect(within(second).getByText('2.5 out of 5')).toBeInTheDocument();
+  expect(
+    within(second).getByRole('list', { name: 'Speaker ratings breakdown' }),
+  ).toBeInTheDocument();
+
+  const differences = screen.getByRole('region', { name: 'Key differences' });
+  expect(differences).toHaveTextContent(
+    'Headphones is rated 2.2 stars higher on average (4.7 vs 2.5).',
+  );
+  expect(differences).toHaveTextContent('Headphones has more saved reviews (3 vs 2).');
+});
+
+it('shows a not-found state for a missing or foreign comparison', async () => {
+  getComparison.mockRejectedValue(notFound());
+  renderPage('OTHER');
+  expect(await screen.findByText('Comparison not found')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Back to your products' })).toHaveAttribute('href', '/');
+  expect(getProduct).not.toHaveBeenCalled();
+});
+
+it('keeps the rest of the page when one analysis was deleted', async () => {
+  getProduct.mockImplementation(async (id) => {
+    if (id === 'B') throw notFound();
+    return products[id];
+  });
+  renderPage();
+  const second = await screen.findByRole('region', { name: 'Second analysis' });
+  expect(second).toHaveTextContent('This analysis is no longer available.');
+  expect(screen.getByRole('region', { name: 'Headphones' })).toHaveTextContent('4.7 out of 5');
+  expect(screen.getByRole('region', { name: 'Key differences' })).toHaveTextContent(
+    'Both analyses need saved reviews before their differences can be shown.',
+  );
+});
+
+it.each([
+  ['expired', 'Saved reviews have expired and need reimporting'],
+  ['notImported', 'Reviews haven’t been imported for this analysis yet.'],
+])('asks to import reviews when the dataset is %s', async (datasetStatus, message) => {
+  listReviews.mockImplementation(async (id) =>
+    id === 'A' ? ready(ratings(5)) : { reviews: [], status: datasetStatus, summary: null },
+  );
+  renderPage();
+  const second = await screen.findByRole('region', { name: 'Speaker' });
+  expect(second).toHaveTextContent(message);
+  expect(
+    within(second).getByRole('link', { name: 'Open analysis to import reviews' }),
+  ).toHaveAttribute('href', '/products/B/overview');
+});
+
+it('shows an error and loads again on retry', async () => {
+  const user = userEvent.setup();
+  getComparison.mockRejectedValueOnce(new Error('offline'));
+  renderPage();
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'We couldn’t load this comparison right now.',
+  );
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByRole('heading', { level: 1, name: 'Audio pair' })).toBeInTheDocument();
+});
+
+it('shows an error when an analysis fails for a reason other than not found', async () => {
+  listReviews.mockRejectedValue(
+    new ApiError({ status: 500, code: 'INTERNAL', message: 'Reviews are unavailable.' }),
+  );
+  renderPage();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Reviews are unavailable.');
+});
