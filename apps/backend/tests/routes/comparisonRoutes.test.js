@@ -78,6 +78,106 @@ beforeEach(() => {
     }));
 });
 
+async function saveComparison() {
+    const response = await request(app)
+        .post('/api/comparisons')
+        .set('Authorization', 'Bearer token-A')
+        .send(body);
+    expect(response.status).toBe(201);
+    return response.body.data;
+}
+
+test('GET and DELETE operate on the persisted comparison without changing its analyses', async () => {
+    const saved = await saveComparison();
+    const path = `/api/comparisons/${saved.comparisonId}`;
+    await request(app)
+        .get(path)
+        .set('Authorization', 'Bearer token-A')
+        .expect(200, { data: saved });
+    await request(app)
+        .delete(path)
+        .set('Authorization', 'Bearer token-A')
+        .expect(200, { data: { comparisonId: saved.comparisonId } });
+    expect(db.docs('comparisons')).toHaveLength(0);
+    expect(db.docs('products')).toHaveLength(2);
+    expect(db.docs('reviews')).toHaveLength(2);
+    const missing = await request(app)
+        .get(path)
+        .set('Authorization', 'Bearer token-A');
+    expect(missing.status).toBe(404);
+    expect(missing.body.error.code).toBe('COMPARISON_NOT_FOUND');
+});
+
+test.each(['get', 'delete'])(
+    '%s requires comparison ownership even with access to both analyses',
+    async (method) => {
+        const saved = await saveComparison();
+        for (const id of ['A', 'B'])
+            await db
+                .collection('products')
+                .doc(id)
+                .update({ userId: 'user-B' });
+        const path = `/api/comparisons/${saved.comparisonId}`;
+        await request(app)[method](path).expect(401);
+        const denied = await request(app)
+            [method](path)
+            .set('Authorization', 'Bearer token-B');
+        const missing = await request(app)
+            [method]('/api/comparisons/missing')
+            .set('Authorization', 'Bearer token-B');
+        expect(denied.status).toBe(404);
+        expect(denied.body).toEqual(missing.body);
+        expect(denied.body.error.code).toBe('COMPARISON_NOT_FOUND');
+        expect(db.data('comparisons', saved.comparisonId)).toMatchObject(saved);
+    }
+);
+
+test.each([
+    ['deleted first analysis', 'A', null],
+    ['deleting second analysis', 'B', { deleting: true }],
+    ['archived first analysis', 'A', { archived: true }],
+    ['archived second analysis', 'B', { archivedAt: 'SERVER_TIME' }],
+    ['inaccessible second analysis', 'B', { userId: 'different-owner' }],
+])(
+    'hides the relationship for a %s and still allows owner deletion',
+    async (_label, id, update) => {
+        const saved = await saveComparison();
+        const ref = db.collection('products').doc(id);
+        if (update) await ref.update(update);
+        else await ref.delete();
+
+        const path = `/api/comparisons/${saved.comparisonId}`;
+        const unavailable = await request(app)
+            .get(path)
+            .set('Authorization', 'Bearer token-A');
+        expect(unavailable.status).toBe(409);
+        expect(unavailable.body).toEqual({
+            error: {
+                code: 'COMPARISON_ANALYSES_UNAVAILABLE',
+                message:
+                    'One or both analyses in this comparison are unavailable.',
+                details: [],
+            },
+        });
+        expect(db.data('comparisons', saved.comparisonId)).toMatchObject(saved);
+        await request(app)
+            .delete(path)
+            .set('Authorization', 'Bearer token-A')
+            .expect(200);
+        expect(db.docs('comparisons')).toHaveLength(0);
+    }
+);
+
+test.each(['get', 'delete'])('%s validates comparison IDs', async (method) => {
+    const invalid = await request(app)
+        [method]('/api/comparisons/a%2Fb')
+        .set('Authorization', 'Bearer token-A');
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.error.details).toContainEqual(
+        expect.objectContaining({ field: 'comparisonId' })
+    );
+});
+
 test('POST /api/comparisons saves a named pair under the verified owner', async () => {
     const response = await request(app)
         .post('/api/comparisons')

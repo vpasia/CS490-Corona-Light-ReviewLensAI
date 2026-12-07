@@ -3,22 +3,100 @@ import { getDb } from '../config/firebaseAdmin.js';
 import { AppError } from '../utils/AppError.js';
 import { readReviewDatasetInTransaction } from './reviewService.js';
 import { requireOwner } from './ownership.js';
+import { isValidDocumentId } from '../utils/utils.js';
 
-export async function createComparison(uid, input, db = getDb()) {
+function requireUser(uid) {
     if (typeof uid !== 'string' || !uid.trim())
         throw new AppError(401, 'UNAUTHENTICATED', 'Authentication required.');
+}
+
+function comparisonRefFor(db, comparisonId) {
+    if (!isValidDocumentId(comparisonId))
+        throw new AppError(400, 'VALIDATION_ERROR', 'Invalid comparison ID.');
+    return db.collection('comparisons').doc(comparisonId);
+}
+
+function requireComparisonOwner(snapshot, uid) {
+    const comparison = snapshot.data();
+    if (!comparison || comparison.userId !== uid)
+        throw new AppError(
+            404,
+            'COMPARISON_NOT_FOUND',
+            'Comparison not found.'
+        );
+    return comparison;
+}
+
+async function readComparisonAnalyses(tx, db, uid, analysisIds) {
+    return Promise.all(
+        analysisIds.map(async (id) => {
+            const product = requireOwner(
+                await tx.get(db.collection('products').doc(id)),
+                uid
+            );
+            if (product.archived === true || product.archivedAt != null)
+                throw new AppError(
+                    404,
+                    'PRODUCT_NOT_FOUND',
+                    'Product not found.'
+                );
+            return product;
+        })
+    );
+}
+
+function unavailableAnalyses() {
+    return new AppError(
+        409,
+        'COMPARISON_ANALYSES_UNAVAILABLE',
+        'One or both analyses in this comparison are unavailable.'
+    );
+}
+
+export async function getComparison(uid, comparisonId, db) {
+    requireUser(uid);
+    const database = db ?? getDb();
+    const ref = comparisonRefFor(database, comparisonId);
+    return database.runTransaction(async (tx) => {
+        const { name, firstAnalysisId, secondAnalysisId } =
+            requireComparisonOwner(await tx.get(ref), uid);
+        const ids = [firstAnalysisId, secondAnalysisId];
+        if (
+            !ids.every(isValidDocumentId) ||
+            firstAnalysisId === secondAnalysisId
+        )
+            throw unavailableAnalyses();
+        try {
+            await readComparisonAnalyses(tx, database, uid, ids);
+        } catch (error) {
+            if (error.code === 'PRODUCT_NOT_FOUND') throw unavailableAnalyses();
+            throw error;
+        }
+        return { comparisonId, name, firstAnalysisId, secondAnalysisId };
+    });
+}
+
+export async function deleteComparison(uid, comparisonId, db) {
+    requireUser(uid);
+    const database = db ?? getDb();
+    const ref = comparisonRefFor(database, comparisonId);
+    await database.runTransaction(async (tx) => {
+        requireComparisonOwner(await tx.get(ref), uid);
+        tx.delete(ref);
+    });
+    return { comparisonId };
+}
+
+export async function createComparison(uid, input, db = getDb()) {
+    requireUser(uid);
     const name = typeof input?.name === 'string' ? input.name.trim() : '';
     const firstAnalysisId = input?.firstAnalysisId;
     const secondAnalysisId = input?.secondAnalysisId;
     if (
         !name ||
         name.length > 200 ||
-        typeof firstAnalysisId !== 'string' ||
-        !firstAnalysisId.trim() ||
-        firstAnalysisId.includes('/') ||
-        typeof secondAnalysisId !== 'string' ||
-        !secondAnalysisId.trim() ||
-        secondAnalysisId.includes('/') ||
+        !isValidDocumentId(firstAnalysisId) ||
+        !isValidDocumentId(secondAnalysisId) ||
         firstAnalysisId === secondAnalysisId
     )
         throw new AppError(
@@ -30,16 +108,8 @@ export async function createComparison(uid, input, db = getDb()) {
     const comparisonRef = db.collection('comparisons').doc();
     await db.runTransaction(async (tx) => {
         const productIds = [firstAnalysisId, secondAnalysisId];
-        const products = [];
+        const products = await readComparisonAnalyses(tx, db, uid, productIds);
         const deadlines = [];
-        for (const productId of productIds) {
-            products.push(
-                requireOwner(
-                    await tx.get(db.collection('products').doc(productId)),
-                    uid
-                )
-            );
-        }
         for (let index = 0; index < productIds.length; index += 1) {
             const dataset = await readReviewDatasetInTransaction(
                 tx,

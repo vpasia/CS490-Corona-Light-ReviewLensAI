@@ -1,8 +1,21 @@
 import { Router } from 'express';
-import { createComparisonController } from '../controllers/comparisonController.js';
-import { validateComparison } from '../middleware/validateComparison.js';
+import {
+    createComparisonController,
+    getComparisonController,
+    deleteComparisonController,
+} from '../controllers/comparisonController.js';
+import {
+    validateComparison,
+    validateComparisonId,
+} from '../middleware/validateComparison.js';
 
 const router = Router();
 router.post('/', validateComparison, createComparisonController);
+router.get('/:comparisonId', validateComparisonId, getComparisonController);
+router.delete(
+    '/:comparisonId',
+    validateComparisonId,
+    deleteComparisonController
+);
 
 export default router;

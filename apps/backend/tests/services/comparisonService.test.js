@@ -13,7 +13,7 @@ jest.unstable_mockModule('firebase-admin/firestore', () => ({
     },
 }));
 
-const { createComparison } =
+const { createComparison, deleteComparison } =
     await import('../../src/services/comparisonService.js');
 const { REVIEW_TTL_MS } = await import('../../src/services/reviewCache.js');
 const asin = 'B07PRVS98X';
@@ -105,7 +105,7 @@ describe('comparison creation', () => {
         ]);
     });
 
-    it.each(['missing', 'foreign', 'deleting'])(
+    it.each(['missing', 'foreign', 'deleting', 'archived'])(
         'hides a %s referenced analysis',
         async (condition) => {
             const db = readyDb();
@@ -121,6 +121,11 @@ describe('comparison creation', () => {
                     .collection('products')
                     .doc('B')
                     .update({ deleting: true });
+            if (condition === 'archived')
+                await db
+                    .collection('products')
+                    .doc('B')
+                    .update({ archived: true });
             await expect(
                 createComparison(
                     'a',
@@ -259,6 +264,20 @@ describe('comparison creation', () => {
         } finally {
             now.mockRestore();
         }
+    });
+
+    it('keeps the comparison when deletion cannot commit', async () => {
+        const db = readyDb();
+        const saved = await createComparison(
+            'a',
+            { name: 'Pair', firstAnalysisId: 'A', secondAnalysisId: 'B' },
+            db
+        );
+        db.controls.failCommit = () => true;
+        await expect(
+            deleteComparison('a', saved.comparisonId, db)
+        ).rejects.toThrow('Commit unavailable');
+        expect(db.data('comparisons', saved.comparisonId)).toMatchObject(saved);
     });
 
     it('does not save a comparison when its transaction cannot commit', async () => {

@@ -130,6 +130,8 @@
 | POST | /api/products | Add a product (Amazon URL or ASIN) |
 | POST | /api/products/:productId/copies | Save a separately named copy of a ready analysis |
 | POST | /api/comparisons | Save a named comparison of two owned analyses with ready reviews; accepts `name`, `firstAnalysisId`, `secondAnalysisId` and returns `{ "data": { "comparisonId": "...", "name": "...", "firstAnalysisId": "...", "secondAnalysisId": "..." } }` |
+| GET | /api/comparisons/:comparisonId | Return the saved comparison metadata after verifying ownership and access to both analyses. Returns `409 COMPARISON_ANALYSES_UNAVAILABLE` when either analysis is deleted, archived, or inaccessible. |
+| DELETE | /api/comparisons/:comparisonId | Delete an owned comparison, including when an analysis is unavailable. Returns `{ "data": { "comparisonId": "..." } }`. |
 | GET | /api/products | List my products |
 | GET | /api/products/:productId | Get one product |
 | DELETE | /api/products/:productId | Remove a product |
