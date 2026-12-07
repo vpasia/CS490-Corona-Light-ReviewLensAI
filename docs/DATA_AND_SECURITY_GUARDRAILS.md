@@ -46,6 +46,7 @@ SEC-01:
 | ingestionRuns | userId | productId, asin | Private history for one owned target; never shared |
 | analysisReviews | userId | productId, datasetKey | Private saved review rows for a source or copy after Save As; read only after verifying the target owner and checking each row's owner and product link |
 | products/{productId}/qaExchanges | userId | productId, datasetVersion | Private completed question/response history; verify target ownership before reading or writing, and delete owned rows with the target |
+| comparisons | userId | firstAnalysisId, secondAnalysisId | Named pair of owned analyses; verify ownership and ready review access for both analyses before creation. Later reads verify comparison ownership and referenced-analysis access; deletion verifies comparison ownership and must remain possible if a referenced analysis is gone. |
 | Any future user-owned collection | userId | parent ID | Must follow the same ownership rules |
 
 1. SEC-10:
