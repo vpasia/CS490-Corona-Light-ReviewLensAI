@@ -9,6 +9,7 @@ import { ApiError } from '@/lib/api.js';
 
 import AskPanel from './AskPanel.jsx';
 import DeleteProductButton from './DeleteProductButton.jsx';
+import EditableProductTitle from './EditableProductTitle.jsx';
 import ImportReviewsPanel from './ImportReviewsPanel.jsx';
 import IngestionStatusCard from './IngestionStatusCard.jsx';
 import ReviewSummaryCard from './ReviewSummaryCard.jsx';
@@ -20,6 +21,7 @@ import { useImportReviews } from './useImportReviews.js';
 import { useIngestionStatus } from './useIngestionStatus.js';
 import { useProduct } from './useProduct.js';
 import { useReviews } from './useReviews.js';
+import ExportMarkdownButton from './ExportMarkdownButton.jsx';
 
 const PLATFORM_LABELS = { amazon: 'Amazon' };
 const LOAD_ERROR_MESSAGE = 'We couldn’t load this product right now. Please try again.';
@@ -35,11 +37,13 @@ function BackLink() {
 function ProductWorkspace({ productId }) {
   const navigate = useNavigate();
   const [saveAsOpen, setSaveAsOpen] = useState(false);
-  const { status, product, error, retry } = useProduct(productId);
+  const { status, product, error, retry, refresh } = useProduct(productId);
   const importer = useImportReviews(productId);
   const reviews = useReviews(productId);
   const ingestion = useIngestionStatus(productId);
   const asker = useAskQuestion(productId);
+  const [clearHistoryStatus, setClearHistoryStatus] = useState('idle');
+  const [clearHistoryError, setClearHistoryError] = useState('');
 
   const canRefresh =
     Boolean(product?.privateDataset) ||
@@ -53,6 +57,21 @@ function ProductWorkspace({ productId }) {
       asker.reset();
       reviews.reload();
     }
+  }
+
+  async function handleClearHistory() {
+    setClearHistoryStatus('loading');
+    setClearHistoryError('');
+
+    const succeeded = await asker.clearHistory();
+
+    setClearHistoryStatus(succeeded ? 'success' : 'error');
+
+    if (!succeeded) {
+      setClearHistoryError('Could not clear Q&A history. Please try again.');
+    }
+
+    return succeeded;
   }
 
   if (status === 'loading') {
@@ -97,7 +116,7 @@ function ProductWorkspace({ productId }) {
 
       <header className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-4">
-          <h1 className="text-2xl font-semibold text-[#1F1F1F]">{product.productName}</h1>
+          <EditableProductTitle product={product} onRenamed={refresh} />
           {reviews.datasetStatus === 'ready' && (
             <Button type="button" variant="outline" onClick={() => setSaveAsOpen(true)}>
               Save as
@@ -179,9 +198,23 @@ function ProductWorkspace({ productId }) {
         status={asker.status}
         question={asker.question}
         answer={asker.answer}
+        evidence={asker.evidence}
+        matchingReviewIds={asker.matchingReviewIds}
+        reviews={reviews.reviews}
         errorMessage={asker.errorMessage}
         onAsk={asker.ask}
+        history={asker.history}
+        historyStatus={asker.historyStatus}
+        onRetryHistory={asker.reloadHistory}
+        currentDatasetVersion={reviews.datasetVersion}
+        onClearHistory={handleClearHistory}
+        clearHistoryStatus={clearHistoryStatus}
+        clearHistoryError={clearHistoryError}
       />
+
+      {reviews.status === 'ready' && reviews.datasetStatus === 'ready' && asker.historyStatus !== 'loading' && (
+        <ExportMarkdownButton product={product} reviews={reviews.reviews} history={asker.history || []} />
+      )}
 
       <DeleteProductButton product={product} />
     </main>

@@ -6,7 +6,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/lib/api.js';
 
 import ProductWorkspacePage from './ProductWorkspacePage.jsx';
-import { copyAnalysis, getProduct, importReviews, listReviews } from './productsApi.js';
+import {
+  clearQaHistory,
+  copyAnalysis,
+  getProduct,
+  importReviews,
+  listQaHistory,
+  listReviews,
+} from './productsApi.js';
 
 vi.mock('@/lib/firebase.js', () => ({ auth: {} }));
 vi.mock('firebase/auth', () => ({ signOut: vi.fn() }));
@@ -59,6 +66,11 @@ describe('ProductWorkspacePage', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     listReviews.mockResolvedValue(emptyDataset);
+    listQaHistory.mockResolvedValue({
+      data: [],
+      count: 0,
+      nextCursor: null,
+    });
   });
 
   it('shows loading placeholders while the product loads', () => {
@@ -359,5 +371,62 @@ describe('ProductWorkspacePage', () => {
     revokeObjectURLSpy.mockRestore();
     clickSpy.mockRestore();
     appendChildSpy.mockRestore();
+  });
+
+  it('renders the markdown export section and downloads a markdown summary', async () => {
+    const user = userEvent.setup();
+    const createObjectURLSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:workspace-md');
+    const revokeObjectURLSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const appendChildSpy = vi.spyOn(document.body, 'appendChild');
+
+    getProduct.mockResolvedValue(product);
+    listReviews.mockResolvedValue(readyDataset);
+    renderWorkspace();
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Download Markdown Summary' }),
+    );
+
+    const anchor = appendChildSpy.mock.calls.find(
+      ([node]) => node instanceof HTMLAnchorElement,
+    )?.[0];
+    expect(anchor?.getAttribute('download')).toBe('echo-dot-analysis.md');
+    expect(createObjectURLSpy).toHaveBeenCalledWith(expect.any(Blob));
+    expect(revokeObjectURLSpy).toHaveBeenCalledWith('blob:workspace-md');
+    expect(clickSpy).toHaveBeenCalled();
+
+    createObjectURLSpy.mockRestore();
+    revokeObjectURLSpy.mockRestore();
+    clickSpy.mockRestore();
+    appendChildSpy.mockRestore();
+  });
+
+  it('closes the clear history confirmation dialog after successful deletion', async () => {
+    getProduct.mockResolvedValue(product);
+    listReviews.mockResolvedValue(readyDataset);
+    listQaHistory.mockResolvedValue({
+      data: [{ exchangeId: 'e1', question: 'Old question', answer: 'Old answer' }],
+      count: 1,
+      nextCursor: null,
+    });
+    clearQaHistory.mockResolvedValue({
+      data: { productId: 'p1', deletedCount: 1 },
+    });
+
+    const user = userEvent.setup();
+    renderWorkspace();
+
+    await screen.findByText('Old question');
+
+    await user.click(screen.getByRole('button', { name: /clear q&a history/i }));
+
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Clear History' }));
+
+    expect(await screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.queryByText('Old question')).not.toBeInTheDocument();
+    expect(clearQaHistory).toHaveBeenCalledWith('p1');
   });
 });

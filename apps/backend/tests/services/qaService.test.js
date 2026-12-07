@@ -119,6 +119,72 @@ async function parkingAnalysis(_question, evidence) {
 }
 
 describe('answers from owned saved review evidence', () => {
+    it('persists a completed answer with the dataset used to produce it', async () => {
+        const db = setup(['The item stopped working.']);
+        const result = await answerQuestion(
+            'owner',
+            'owned',
+            'What complaints appeared?',
+            options(db)
+        );
+        expect(db.docs('products/owned/qaExchanges')).toMatchObject([
+            {
+                userId: 'owner',
+                productId: 'owned',
+                question: 'What complaints appeared?',
+                answer: result.answer,
+                datasetVersion: 'active',
+                outOfScope: false,
+            },
+        ]);
+    });
+
+    it('does not save a failed answer or a foreign user question', async () => {
+        const db = setup(['The item stopped working.']);
+        await expect(
+            answerQuestion(
+                'owner',
+                'owned',
+                'What?',
+                options(
+                    db,
+                    jest
+                        .fn()
+                        .mockRejectedValue(new Error('provider unavailable'))
+                )
+            )
+        ).rejects.toThrow();
+        await expect(
+            answerQuestion('owner', 'foreign', 'What?', options(db))
+        ).rejects.toMatchObject({ code: 'PRODUCT_NOT_FOUND' });
+        expect(db.docs('products/owned/qaExchanges')).toHaveLength(0);
+    });
+
+    it('saves completed out-of-scope responses as part of the conversation', async () => {
+        const db = setup(['The item stopped working.']);
+        const analyzeBatch = jest.fn(async (_question, evidence) => ({
+            outOfScope: true,
+            reviews: JSON.parse(evidence).reviews.map((review) => ({
+                reviewId: review.reviewId,
+                partIndex: review.partIndex ?? 0,
+                themes: [],
+            })),
+        }));
+        const result = await answerQuestion(
+            'owner',
+            'owned',
+            'What is the weather?',
+            options(db, analyzeBatch)
+        );
+        expect(result.outOfScope).toBe(true);
+        expect(db.docs('products/owned/qaExchanges')).toMatchObject([
+            {
+                question: 'What is the weather?',
+                answer: result.answer,
+                outOfScope: true,
+            },
+        ]);
+    });
     it('does not add a product-claim warning to an open-ended theme answer', async () => {
         const { answer } = await answerQuestion(
             'owner',
@@ -967,5 +1033,139 @@ describe('answers from owned saved review evidence', () => {
         );
         expect(answer).not.toContain('everyone loved');
         expect(answer).toContain('1 saved review');
+    });
+});
+
+describe('supporting evidence and matching reviews (S3-013, S3-014)', () => {
+    it('returns direct quotes before related ones, with real review IDs and ratings', async () => {
+        const result = await answerQuestion(
+            'owner',
+            'owned',
+            PARKING_QUESTION,
+            options(
+                parkingDataset([
+                    'I felt safe in the parking lot at night.',
+                    'The parking lot is well lit.',
+                ]),
+                jest.fn(parkingAnalysis)
+            )
+        );
+        expect(result.evidence).toEqual([
+            {
+                reviewId: 'review-1',
+                rating: 2,
+                theme: 'felt safe',
+                excerpt: 'felt safe',
+            },
+            {
+                reviewId: 'review-2',
+                rating: 5,
+                theme: 'well lit',
+                excerpt: 'well lit',
+            },
+        ]);
+        expect(result.matchingReviewIds).toEqual(['review-1', 'review-2']);
+    });
+
+    it('caps evidence at five quotes from different reviews but lists every match', async () => {
+        const texts = Array.from(
+            { length: 8 },
+            (_, index) => `Unit ${index + 1} stopped working quickly.`
+        );
+        const result = await answerQuestion(
+            'owner',
+            'owned',
+            'What complaints appeared?',
+            options(setup(texts))
+        );
+        expect(result.evidence).toHaveLength(5);
+        const quotedIds = result.evidence.map((item) => item.reviewId);
+        expect(new Set(quotedIds).size).toBe(5);
+        for (const item of result.evidence) {
+            const index = Number(item.reviewId.replace('review-', '')) - 1;
+            expect(texts[index]).toContain(item.excerpt);
+        }
+        expect([...result.matchingReviewIds].sort()).toEqual(
+            texts.map((_, index) => `review-${index + 1}`).sort()
+        );
+    });
+
+    it('spreads quotes across themes instead of filling up on the biggest one', async () => {
+        const result = await answerQuestion(
+            'owner',
+            'owned',
+            PARKING_QUESTION,
+            options(
+                parkingDataset([
+                    'I felt unsafe at night.',
+                    'I felt unsafe near the exit.',
+                    'I felt unsafe by the stairs.',
+                    'I felt safe in the parking lot at night.',
+                ]),
+                jest.fn(parkingAnalysis)
+            )
+        );
+        expect(result.evidence.map((item) => item.theme)).toEqual([
+            'felt unsafe',
+            'felt safe',
+            'felt unsafe',
+            'felt unsafe',
+        ]);
+    });
+
+    it('never quotes the same review twice', async () => {
+        const result = await answerQuestion(
+            'owner',
+            'owned',
+            PARKING_QUESTION,
+            options(
+                parkingDataset(['The lot is well lit but I felt unsafe.']),
+                jest.fn(parkingAnalysis)
+            )
+        );
+        expect(result.evidence).toEqual([
+            {
+                reviewId: 'review-1',
+                rating: 2,
+                theme: 'felt unsafe',
+                excerpt: 'felt unsafe',
+            },
+        ]);
+        expect(result.matchingReviewIds).toEqual(['review-1']);
+    });
+
+    it('saves the evidence and matching review IDs with the history entry', async () => {
+        const db = setup(['The item stopped working.']);
+        const result = await answerQuestion(
+            'owner',
+            'owned',
+            'What complaints appeared?',
+            options(db)
+        );
+        expect(db.docs('products/owned/qaExchanges')).toMatchObject([
+            {
+                answer: result.answer,
+                evidence: [
+                    {
+                        reviewId: 'review-1',
+                        rating: 2,
+                        theme: 'Stopped working',
+                        excerpt: 'stopped working',
+                    },
+                ],
+                matchingReviewIds: ['review-1'],
+            },
+        ]);
+    });
+
+    it('returns no evidence and no matches when no review addresses the question', async () => {
+        const result = await answerQuestion(
+            'owner',
+            'owned',
+            PARKING_QUESTION,
+            options(parkingDataset([]), jest.fn(parkingAnalysis))
+        );
+        expect(result.evidence).toEqual([]);
+        expect(result.matchingReviewIds).toEqual([]);
     });
 });

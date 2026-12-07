@@ -336,6 +336,7 @@ export async function importReviews(uid, productId, options = {}) {
                 tx.update(productRef, {
                     privateDataset: {
                         version: stagedVersion,
+                        importVersion: runRef.id,
                         reviewCount: result.reviewCount,
                         fetchedAtMs,
                         expiresAtMs: fetchedAtMs + REVIEW_TTL_MS,
@@ -372,6 +373,7 @@ export async function importReviews(uid, productId, options = {}) {
                     tx.update(productRef, {
                         privateDataset: {
                             version: runRef.id,
+                            importVersion: runRef.id,
                             reviewCount: accepted.length,
                             fetchedAtMs,
                             expiresAtMs: fetchedAtMs + REVIEW_TTL_MS,

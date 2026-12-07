@@ -41,26 +41,43 @@ const setup = () =>
         reviewCaches: { [asin]: { version: 'v', asin } },
     });
 describe('product ASIN references and deletion', () => {
-    it('deletes only the selected analysis private reviews', async () => {
+    it('deletes only the selected analysis Q&A history', async () => {
         const db = setup();
         await db
-            .collection('analysisReviews')
-            .doc('AR')
-            .set({
-                productId: 'A',
-                userId: 'a',
-                datasetKey: 'A:v',
-                text: 'A only',
-            });
+            .collection('products/A/qaExchanges')
+            .doc('QA')
+            .set({ userId: 'a', productId: 'A', question: 'One' });
         await db
-            .collection('analysisReviews')
-            .doc('BR')
-            .set({
-                productId: 'B',
-                userId: 'b',
-                datasetKey: 'B:v',
-                text: 'B only',
-            });
+            .collection('products/B/qaExchanges')
+            .doc('QB')
+            .set({ userId: 'b', productId: 'B', question: 'Two' });
+        await db
+            .collection('products/A/qaExchanges')
+            .doc('foreign')
+            .set({ userId: 'b', productId: 'A', question: 'Foreign' });
+        await deleteProduct('a', 'A', db);
+        expect(db.data('products/A/qaExchanges', 'QA')).toBeUndefined();
+        expect(db.data('products/B/qaExchanges', 'QB')).toMatchObject({
+            question: 'Two',
+        });
+        expect(db.data('products/A/qaExchanges', 'foreign')).toMatchObject({
+            question: 'Foreign',
+        });
+    });
+    it('deletes only the selected analysis private reviews', async () => {
+        const db = setup();
+        await db.collection('analysisReviews').doc('AR').set({
+            productId: 'A',
+            userId: 'a',
+            datasetKey: 'A:v',
+            text: 'A only',
+        });
+        await db.collection('analysisReviews').doc('BR').set({
+            productId: 'B',
+            userId: 'b',
+            datasetKey: 'B:v',
+            text: 'B only',
+        });
         await deleteProduct('a', 'A', db);
         expect(db.data('analysisReviews', 'AR')).toBeUndefined();
         expect(db.data('analysisReviews', 'BR')).toMatchObject({

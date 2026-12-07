@@ -32,6 +32,7 @@ export async function listReviews(productId) {
     reviews: response?.data ?? [],
     status: response?.status ?? 'notImported',
     summary: response?.summary ?? null,
+    datasetVersion: response?.datasetVersion ?? null,
   };
 }
 
@@ -58,9 +59,29 @@ export async function askQuestion(productId, question) {
   return response?.data ?? null;
 }
 
+export async function listQaHistory(productId, cursor = null) {
+  const path = `/api/products/${encodeURIComponent(productId)}/qa-history`;
+  return apiRequest(cursor ? `${path}?cursor=${encodeURIComponent(cursor)}` : path);
+}
+
+export async function clearQaHistory(productId) {
+  return apiRequest(
+    `/api/products/${encodeURIComponent(productId)}/qa-history`,
+    { method: 'DELETE' },
+  );
+}
+
 export async function deleteProduct(productId) {
   const response = await apiRequest(`/api/products/${encodeURIComponent(productId)}`, {
     method: 'DELETE',
+  });
+  return response?.data ?? null;
+}
+
+export async function renameProduct(productId, productName) {
+  const response = await apiRequest(`/api/products/${encodeURIComponent(productId)}`, {
+    method: 'PATCH',
+    body: { productName },
   });
   return response?.data ?? null;
 }

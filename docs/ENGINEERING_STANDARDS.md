@@ -129,12 +129,15 @@
 | GET | /api/users/me | Current user |
 | POST | /api/products | Add a product (Amazon URL or ASIN) |
 | POST | /api/products/:productId/copies | Save a separately named copy of a ready analysis |
+| POST | /api/comparisons | Save a named comparison of two owned analyses with ready reviews; accepts `name`, `firstAnalysisId`, `secondAnalysisId` and returns `{ "data": { "comparisonId": "...", "name": "...", "firstAnalysisId": "...", "secondAnalysisId": "..." } }` |
 | GET | /api/products | List my products |
 | GET | /api/products/:productId | Get one product |
 | DELETE | /api/products/:productId | Remove a product |
+| PATCH | /api/products/:productId | Rename a product (name only) |
 | POST | /api/products/:productId/import-reviews | Import reviews or refresh an owned analysis with `{ "refresh": true }` |
 | GET | /api/products/:productId/reviews | List stored reviews |
 | POST | /api/products/:productId/analyze | Ask a question about the reviews |
+| GET | /api/products/:productId/qa-history | List completed questions and ReviewLens responses for the owned analysis; returns `{ "data": [...], "count": number, "nextCursor": string or null }` |
 | GET | /api/products/:productId/analysis | Get the cached analysis |
 
    2. ENG-22: Success Responses

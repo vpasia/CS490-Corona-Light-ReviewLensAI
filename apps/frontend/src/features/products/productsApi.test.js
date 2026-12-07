@@ -21,12 +21,14 @@ describe('listReviews', () => {
       data: [{ reviewId: 'r1', text: 'Great', rating: 5 }],
       status: 'ready',
       summary: { reviewCount: 1, averageRating: 5 },
+      datasetVersion: 'v1',
     });
 
     await expect(listReviews('p 1')).resolves.toEqual({
       reviews: [{ reviewId: 'r1', text: 'Great', rating: 5 }],
       status: 'ready',
       summary: { reviewCount: 1, averageRating: 5 },
+      datasetVersion: 'v1',
     });
     expect(apiRequest).toHaveBeenCalledWith('/api/products/p%201/reviews');
   });
@@ -38,6 +40,7 @@ describe('listReviews', () => {
       reviews: [],
       status: 'notImported',
       summary: null,
+      datasetVersion: null,
     });
   });
 });
