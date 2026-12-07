@@ -373,6 +373,35 @@ describe('ProductWorkspacePage', () => {
     appendChildSpy.mockRestore();
   });
 
+  it('renders the markdown export section and downloads a markdown summary', async () => {
+    const user = userEvent.setup();
+    const createObjectURLSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:workspace-md');
+    const revokeObjectURLSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const appendChildSpy = vi.spyOn(document.body, 'appendChild');
+
+    getProduct.mockResolvedValue(product);
+    listReviews.mockResolvedValue(readyDataset);
+    renderWorkspace();
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Download Markdown Summary' }),
+    );
+
+    const anchor = appendChildSpy.mock.calls.find(
+      ([node]) => node instanceof HTMLAnchorElement,
+    )?.[0];
+    expect(anchor?.getAttribute('download')).toBe('echo-dot-analysis.md');
+    expect(createObjectURLSpy).toHaveBeenCalledWith(expect.any(Blob));
+    expect(revokeObjectURLSpy).toHaveBeenCalledWith('blob:workspace-md');
+    expect(clickSpy).toHaveBeenCalled();
+
+    createObjectURLSpy.mockRestore();
+    revokeObjectURLSpy.mockRestore();
+    clickSpy.mockRestore();
+    appendChildSpy.mockRestore();
+  });
+
   it('closes the clear history confirmation dialog after successful deletion', async () => {
     getProduct.mockResolvedValue(product);
     listReviews.mockResolvedValue(readyDataset);
