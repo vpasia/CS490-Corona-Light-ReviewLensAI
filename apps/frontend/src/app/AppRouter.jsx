@@ -1,5 +1,6 @@
 import { Navigate, RouterProvider, createBrowserRouter } from 'react-router';
 
+import ComparisonPage from '../features/comparisons/ComparisonPage.jsx';
 import ProductWorkspacePage from '../features/products/ProductWorkspacePage.jsx';
 import ForgotPasswordPage from '../features/auth/ForgotPasswordPage.jsx';
 import LoginPage from '../features/auth/LoginPage.jsx';
@@ -20,6 +21,7 @@ const router = createBrowserRouter([
         children: [
           { path: '/', element: <HomePage /> },
           { path: '/products/:productId/overview', element: <ProductWorkspacePage /> },
+          { path: '/comparisons/:comparisonId', element: <ComparisonPage /> },
         ],
       },
     ],

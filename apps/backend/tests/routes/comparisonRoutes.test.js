@@ -93,7 +93,7 @@ test('GET and DELETE operate on the persisted comparison without changing its an
     await request(app)
         .get(path)
         .set('Authorization', 'Bearer token-A')
-        .expect(200, { data: saved });
+        .expect(200, { data: { ...saved, createdAt: null } });
     await request(app)
         .delete(path)
         .set('Authorization', 'Bearer token-A')
@@ -139,7 +139,7 @@ test.each([
     ['archived second analysis', 'B', { archivedAt: 'SERVER_TIME' }],
     ['inaccessible second analysis', 'B', { userId: 'different-owner' }],
 ])(
-    'hides the relationship for a %s and still allows owner deletion',
+    'returns comparison metadata for a %s and still allows owner deletion',
     async (_label, id, update) => {
         const saved = await saveComparison();
         const ref = db.collection('products').doc(id);
@@ -147,18 +147,18 @@ test.each([
         else await ref.delete();
 
         const path = `/api/comparisons/${saved.comparisonId}`;
-        const unavailable = await request(app)
+        await request(app)
             .get(path)
-            .set('Authorization', 'Bearer token-A');
-        expect(unavailable.status).toBe(409);
-        expect(unavailable.body).toEqual({
-            error: {
-                code: 'COMPARISON_ANALYSES_UNAVAILABLE',
-                message:
-                    'One or both analyses in this comparison are unavailable.',
-                details: [],
-            },
-        });
+            .set('Authorization', 'Bearer token-A')
+            .expect(200, { data: { ...saved, createdAt: null } });
+        if (!update || update.deleting || update.userId) {
+            for (const suffix of ['', '/reviews', '/qa-history']) {
+                await request(app)
+                    .get(`/api/products/${id}${suffix}`)
+                    .set('Authorization', 'Bearer token-A')
+                    .expect(404);
+            }
+        }
         expect(db.data('comparisons', saved.comparisonId)).toMatchObject(saved);
         await request(app)
             .delete(path)

@@ -45,37 +45,6 @@ async function readComparisonAnalyses(tx, db, uid, analysisIds) {
     );
 }
 
-function unavailableAnalyses() {
-    return new AppError(
-        409,
-        'COMPARISON_ANALYSES_UNAVAILABLE',
-        'One or both analyses in this comparison are unavailable.'
-    );
-}
-
-export async function getComparison(uid, comparisonId, db) {
-    requireUser(uid);
-    const database = db ?? getDb();
-    const ref = comparisonRefFor(database, comparisonId);
-    return database.runTransaction(async (tx) => {
-        const { name, firstAnalysisId, secondAnalysisId } =
-            requireComparisonOwner(await tx.get(ref), uid);
-        const ids = [firstAnalysisId, secondAnalysisId];
-        if (
-            !ids.every(isValidDocumentId) ||
-            firstAnalysisId === secondAnalysisId
-        )
-            throw unavailableAnalyses();
-        try {
-            await readComparisonAnalyses(tx, database, uid, ids);
-        } catch (error) {
-            if (error.code === 'PRODUCT_NOT_FOUND') throw unavailableAnalyses();
-            throw error;
-        }
-        return { comparisonId, name, firstAnalysisId, secondAnalysisId };
-    });
-}
-
 export async function deleteComparison(uid, comparisonId, db) {
     requireUser(uid);
     const database = db ?? getDb();
@@ -152,4 +121,39 @@ export async function createComparison(uid, input, db = getDb()) {
         firstAnalysisId,
         secondAnalysisId,
     };
+}
+
+function toComparisonSummary(data) {
+    return {
+        comparisonId: data.comparisonId,
+        name: data.name,
+        firstAnalysisId: data.firstAnalysisId,
+        secondAnalysisId: data.secondAnalysisId,
+        createdAt:
+            typeof data.createdAt?.toDate === 'function'
+                ? data.createdAt.toDate().toISOString()
+                : null,
+    };
+}
+
+function toMillis(timestamp) {
+    return typeof timestamp?.toMillis === 'function' ? timestamp.toMillis() : 0;
+}
+
+export async function listComparisons(uid, db = getDb()) {
+    requireUser(uid);
+    const snapshot = await db
+        .collection('comparisons')
+        .where('userId', '==', uid)
+        .get();
+    return snapshot.docs
+        .map((doc) => doc.data())
+        .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt))
+        .map(toComparisonSummary);
+}
+
+export async function getComparison(uid, comparisonId, db) {
+    requireUser(uid);
+    const ref = comparisonRefFor(db ?? getDb(), comparisonId);
+    return toComparisonSummary(requireComparisonOwner(await ref.get(), uid));
 }

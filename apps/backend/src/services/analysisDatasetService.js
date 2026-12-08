@@ -27,7 +27,7 @@ export async function stageAnalysisDataset(db, productId, userId, reviews) {
                 const ref = db.collection('analysisReviews').doc();
                 batch.set(ref, {
                     ...review,
-                    reviewId: review.reviewId,
+                    reviewId: review.reviewId ?? ref.id,
                     userId,
                     productId,
                     datasetKey: datasetKey(productId, version),

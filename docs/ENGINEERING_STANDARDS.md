@@ -130,13 +130,14 @@
 | POST | /api/products | Add a product (Amazon URL or ASIN) |
 | POST | /api/products/:productId/copies | Save a separately named copy of a ready analysis |
 | POST | /api/comparisons | Save a named comparison of two owned analyses with ready reviews; accepts `name`, `firstAnalysisId`, `secondAnalysisId` and returns `{ "data": { "comparisonId": "...", "name": "...", "firstAnalysisId": "...", "secondAnalysisId": "..." } }` |
-| GET | /api/comparisons/:comparisonId | Return the saved comparison metadata after verifying ownership and access to both analyses. Returns `409 COMPARISON_ANALYSES_UNAVAILABLE` when either analysis is deleted, archived, or inaccessible. |
-| DELETE | /api/comparisons/:comparisonId | Delete an owned comparison, including when an analysis is unavailable. Returns `{ "data": { "comparisonId": "..." } }`. |
+| GET | /api/comparisons | List my saved comparisons, newest first; each item has `comparisonId`, `name`, `firstAnalysisId`, `secondAnalysisId`, `createdAt` |
+| GET | /api/comparisons/:comparisonId | Get one of my saved comparisons; a missing or another user's comparison returns 404 `COMPARISON_NOT_FOUND` |
+| DELETE | /api/comparisons/:comparisonId | Delete an owned comparison, including when a referenced analysis is unavailable. Returns `{ "data": { "comparisonId": "..." } }`. |
 | GET | /api/products | List my products |
 | GET | /api/products/:productId | Get one product |
 | DELETE | /api/products/:productId | Remove a product |
 | PATCH | /api/products/:productId | Rename a product (name only) |
-| POST | /api/products/:productId/import-reviews | Ingest reviews via Canopy |
+| POST | /api/products/:productId/import-reviews | Import reviews or refresh an owned analysis with `{ "refresh": true }` |
 | GET | /api/products/:productId/reviews | List stored reviews |
 | POST | /api/products/:productId/analyze | Ask a question about the reviews |
 | GET | /api/products/:productId/qa-history | List completed questions and ReviewLens responses for the owned analysis; returns `{ "data": [...], "count": number, "nextCursor": string or null }` |
