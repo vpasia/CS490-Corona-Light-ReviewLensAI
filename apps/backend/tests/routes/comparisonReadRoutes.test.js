@@ -29,6 +29,7 @@ function comparison(id, userId, createdAt) {
 
 beforeEach(() => {
     db = memoryDb({
+        products: { A: { userId: 'user-A' }, B: { userId: 'user-A' } },
         comparisons: {
             OLD: comparison('OLD', 'user-A', '2026-01-01T00:00:00.000Z'),
             NEW: comparison('NEW', 'user-A', '2026-03-01T00:00:00.000Z'),

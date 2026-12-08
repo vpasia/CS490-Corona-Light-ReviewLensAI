@@ -147,10 +147,16 @@ test.each([
         else await ref.delete();
 
         const path = `/api/comparisons/${saved.comparisonId}`;
+        const unavailableSide = id === 'A' ? 'firstAnalysisId' : 'secondAnalysisId';
+        const summary = { ...saved, [unavailableSide]: null, createdAt: null };
         await request(app)
             .get(path)
             .set('Authorization', 'Bearer token-A')
-            .expect(200, { data: { ...saved, createdAt: null } });
+            .expect(200, { data: summary });
+        await request(app)
+            .get('/api/comparisons')
+            .set('Authorization', 'Bearer token-A')
+            .expect(200, { data: [summary] });
         if (!update || update.deleting || update.userId) {
             for (const suffix of ['', '/reviews', '/qa-history']) {
                 await request(app)

@@ -27,22 +27,33 @@ function requireComparisonOwner(snapshot, uid) {
     return comparison;
 }
 
-async function readComparisonAnalyses(tx, db, uid, analysisIds) {
-    return Promise.all(
-        analysisIds.map(async (id) => {
-            const product = requireOwner(
-                await tx.get(db.collection('products').doc(id)),
-                uid
-            );
-            if (product.archived === true || product.archivedAt != null)
-                throw new AppError(
-                    404,
-                    'PRODUCT_NOT_FOUND',
-                    'Product not found.'
-                );
-            return product;
-        })
+async function readComparisonAnalysis(tx, db, uid, id) {
+    const product = requireOwner(
+        await tx.get(db.collection('products').doc(id)),
+        uid
     );
+    if (product.archived === true || product.archivedAt != null)
+        throw new AppError(404, 'PRODUCT_NOT_FOUND', 'Product not found.');
+    return product;
+}
+
+async function availableAnalysisId(tx, db, uid, id) {
+    if (!isValidDocumentId(id)) return null;
+    try {
+        await readComparisonAnalysis(tx, db, uid, id);
+        return id;
+    } catch (error) {
+        if (error.code === 'PRODUCT_NOT_FOUND') return null;
+        throw error;
+    }
+}
+
+async function toAvailableSummary(comparison, checkAccess) {
+    const [firstAnalysisId, secondAnalysisId] = await Promise.all([
+        checkAccess(comparison.firstAnalysisId),
+        checkAccess(comparison.secondAnalysisId),
+    ]);
+    return toComparisonSummary({ ...comparison, firstAnalysisId, secondAnalysisId });
 }
 
 export async function deleteComparison(uid, comparisonId, db) {
@@ -77,7 +88,9 @@ export async function createComparison(uid, input, db = getDb()) {
     const comparisonRef = db.collection('comparisons').doc();
     await db.runTransaction(async (tx) => {
         const productIds = [firstAnalysisId, secondAnalysisId];
-        const products = await readComparisonAnalyses(tx, db, uid, productIds);
+        const products = await Promise.all(
+            productIds.map((id) => readComparisonAnalysis(tx, db, uid, id))
+        );
         const deadlines = [];
         for (let index = 0; index < productIds.length; index += 1) {
             const dataset = await readReviewDatasetInTransaction(
@@ -142,18 +155,32 @@ function toMillis(timestamp) {
 
 export async function listComparisons(uid, db = getDb()) {
     requireUser(uid);
-    const snapshot = await db
-        .collection('comparisons')
-        .where('userId', '==', uid)
-        .get();
-    return snapshot.docs
-        .map((doc) => doc.data())
-        .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt))
-        .map(toComparisonSummary);
+    const query = db.collection('comparisons').where('userId', '==', uid);
+    return db.runTransaction(async (tx) => {
+        const snapshot = await tx.get(query);
+        const accessById = new Map();
+        const checkAccess = (id) => {
+            if (!accessById.has(id))
+                accessById.set(id, availableAnalysisId(tx, db, uid, id));
+            return accessById.get(id);
+        };
+        return Promise.all(
+            snapshot.docs
+                .map((doc) => doc.data())
+                .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt))
+                .map((comparison) => toAvailableSummary(comparison, checkAccess))
+        );
+    });
 }
 
 export async function getComparison(uid, comparisonId, db) {
     requireUser(uid);
-    const ref = comparisonRefFor(db ?? getDb(), comparisonId);
-    return toComparisonSummary(requireComparisonOwner(await ref.get(), uid));
+    const database = db ?? getDb();
+    const ref = comparisonRefFor(database, comparisonId);
+    return database.runTransaction(async (tx) => {
+        const comparison = requireComparisonOwner(await tx.get(ref), uid);
+        return toAvailableSummary(comparison, (id) =>
+            availableAnalysisId(tx, database, uid, id)
+        );
+    });
 }

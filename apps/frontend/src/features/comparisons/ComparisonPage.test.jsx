@@ -162,10 +162,7 @@ it('requires confirmation and leaves the comparison open on cancel', async () =>
 
 it('deletes a comparison with a missing analysis and fetches the list again', async () => {
   const user = userEvent.setup();
-  getProduct.mockImplementation(async (id) => {
-    if (id === 'B') throw notFound();
-    return products[id];
-  });
+  getComparison.mockResolvedValue({ ...comparison, secondAnalysisId: null });
   listComparisons.mockResolvedValueOnce([comparison]).mockResolvedValueOnce([]);
   deleteComparison.mockResolvedValue();
   renderPage('C1', '/');
@@ -173,6 +170,8 @@ it('deletes a comparison with a missing analysis and fetches the list again', as
   const link = await screen.findByRole('link', { name: /Audio pair/ });
   await user.click(link);
   expect(await screen.findByText('No longer available.')).toBeInTheDocument();
+  expect(getProduct).toHaveBeenCalledExactlyOnceWith('A');
+  expect(listReviews).toHaveBeenCalledExactlyOnceWith('A');
   await user.click(screen.getByRole('button', { name: 'Delete comparison' }));
   const dialog = screen.getByRole('alertdialog');
   await user.click(within(dialog).getByRole('button', { name: 'Delete comparison' }));

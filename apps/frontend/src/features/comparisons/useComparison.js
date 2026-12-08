@@ -11,6 +11,7 @@ const LOAD_ERROR_MESSAGE = 'We couldn’t load this comparison right now. Please
 
 // Loads one analysis through the normal product endpoints, which check ownership again.
 async function loadSide(analysisId) {
+  if (analysisId == null) return { status: 'unavailable' };
   try {
     const product = await getProduct(analysisId);
     if (product.archived === true || product.archivedAt != null) {
