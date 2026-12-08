@@ -17,3 +17,7 @@ export async function getComparison(comparisonId) {
   const response = await apiRequest(`/api/comparisons/${encodeURIComponent(comparisonId)}`);
   return response?.data ?? null;
 }
+
+export async function deleteComparison(comparisonId) {
+  await apiRequest(`/api/comparisons/${encodeURIComponent(comparisonId)}`, { method: 'DELETE' });
+}

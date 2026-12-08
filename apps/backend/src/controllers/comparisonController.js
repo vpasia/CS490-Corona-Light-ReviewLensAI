@@ -1,5 +1,6 @@
 import {
     createComparison,
+    deleteComparison,
     getComparison,
     listComparisons,
 } from '../services/comparisonService.js';
@@ -20,4 +21,9 @@ export async function getComparisonController(req, res) {
         req.params.comparisonId
     );
     res.json({ data: comparison });
+}
+
+export async function deleteComparisonController(req, res) {
+    const result = await deleteComparison(req.user.uid, req.params.comparisonId);
+    res.json({ data: result });
 }

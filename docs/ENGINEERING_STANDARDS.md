@@ -130,8 +130,9 @@
 | POST | /api/products | Add a product (Amazon URL or ASIN) |
 | POST | /api/products/:productId/copies | Save a separately named copy of a ready analysis |
 | POST | /api/comparisons | Save a named comparison of two owned analyses with ready reviews; accepts `name`, `firstAnalysisId`, `secondAnalysisId` and returns `{ "data": { "comparisonId": "...", "name": "...", "firstAnalysisId": "...", "secondAnalysisId": "..." } }` |
-| GET | /api/comparisons | List my saved comparisons, newest first; each item has `comparisonId`, `name`, `firstAnalysisId`, `secondAnalysisId`, `createdAt` |
-| GET | /api/comparisons/:comparisonId | Get one of my saved comparisons; a missing or another user's comparison returns 404 `COMPARISON_NOT_FOUND` |
+| GET | /api/comparisons | List my saved comparisons, newest first; each item has `comparisonId`, `name`, `firstAnalysisId`, `secondAnalysisId`, `createdAt`; an unavailable analysis ID is `null` |
+| GET | /api/comparisons/:comparisonId | Get one of my saved comparisons; an unavailable analysis ID is `null`; a missing or another user's comparison returns 404 `COMPARISON_NOT_FOUND` |
+| DELETE | /api/comparisons/:comparisonId | Delete an owned comparison, including when a referenced analysis is unavailable. Returns `{ "data": { "comparisonId": "..." } }`. |
 | GET | /api/products | List my products |
 | GET | /api/products/:productId | Get one product |
 | DELETE | /api/products/:productId | Remove a product |

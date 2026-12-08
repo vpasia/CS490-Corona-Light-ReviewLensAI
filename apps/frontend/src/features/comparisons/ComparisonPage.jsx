@@ -1,4 +1,8 @@
-import { Link, useParams } from 'react-router';
+import { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+
+import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
@@ -6,7 +10,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { StarRating } from '@/components/ui/star-rating';
 
 import { STAR_VALUES } from '../products/reviewSummary.js';
+import { useAskQuestion } from '../products/useAskQuestion.js';
 import { describeDifferences, formatSavedDate } from './comparisonMetrics.js';
+import { deleteComparison } from './comparisonsApi.js';
 import { useComparison } from './useComparison.js';
 
 const PLATFORM_LABELS = { amazon: 'Amazon' };
@@ -52,6 +58,77 @@ function RatingsBreakdown({ label, metrics }) {
   );
 }
 
+function SavedQaHistory({ productId }) {
+  const { history, historyStatus, reloadHistory } = useAskQuestion(productId);
+
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="font-semibold">Saved Q&A history</h3>
+      {historyStatus === 'loading' && <p role="status">Loading Q&A history…</p>}
+      {historyStatus === 'error' && (
+        <ErrorState message="Could not load Q&A history." onRetry={reloadHistory} />
+      )}
+      {historyStatus === 'ready' && history.length === 0 && <p>No saved questions yet.</p>}
+      {history.length > 0 && (
+        <ul className="flex flex-col gap-3 text-sm">
+          {history.map(({ exchangeId, question, answer }) => (
+            <li key={exchangeId}>
+              <p className="font-medium">{question}</p>
+              <p className="whitespace-pre-wrap">{answer}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function DeleteComparisonButton({ comparisonId }) {
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
+
+  async function confirmDelete() {
+    setDeleting(true);
+    setErrorMessage('');
+    try {
+      await deleteComparison(comparisonId);
+    } catch {
+      setErrorMessage('Could not delete this comparison. Please try again.');
+      setDeleting(false);
+      return;
+    }
+    // Home loads the saved comparisons when it mounts.
+    navigate('/', { replace: true });
+  }
+
+  return (
+    <>
+      <Button
+        type="button"
+        variant="destructive"
+        onClick={() => {
+          setErrorMessage('');
+          setOpen(true);
+        }}
+      >
+        Delete comparison
+      </Button>
+      <ConfirmDialog
+        open={open}
+        title="Delete comparison?"
+        description="This removes the saved comparison and keeps both source analyses."
+        confirmLabel="Delete comparison"
+        loading={deleting}
+        errorMessage={errorMessage}
+        onConfirm={confirmDelete}
+        onCancel={() => setOpen(false)}
+      />
+    </>
+  );
+}
+
 function AnalysisColumn({ side, position }) {
   const headingId = `comparison-${position}-heading`;
 
@@ -62,7 +139,7 @@ function AnalysisColumn({ side, position }) {
           {position === 'first' ? 'First analysis' : 'Second analysis'}
         </h2>
         <p className="mt-2 text-sm text-[#6B6B6B]">
-          This analysis is no longer available. It may have been deleted.
+          No longer available.
         </p>
       </section>
     );
@@ -130,6 +207,7 @@ function AnalysisColumn({ side, position }) {
           <OpenAnalysisLink productId={product.productId}>Open this analysis</OpenAnalysisLink>
         </>
       )}
+      <SavedQaHistory key={product.productId} productId={product.productId} />
     </section>
   );
 }
@@ -181,9 +259,12 @@ export default function ComparisonPage() {
   return (
     <main className="mx-auto flex max-w-4xl flex-col gap-8 px-4 py-12">
       <BackLink />
-      <header className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold text-[#1F1F1F]">{comparison.name}</h1>
-        {savedOn && <p className="text-sm text-[#6B6B6B]">Saved {savedOn}</p>}
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-semibold text-[#1F1F1F]">{comparison.name}</h1>
+          {savedOn && <p className="text-sm text-[#6B6B6B]">Saved {savedOn}</p>}
+        </div>
+        <DeleteComparisonButton key={comparisonId} comparisonId={comparisonId} />
       </header>
 
       <div className="grid gap-4 md:grid-cols-2">

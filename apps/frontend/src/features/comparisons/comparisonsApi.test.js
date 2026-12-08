@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 import { apiRequest } from '../../lib/api.js';
 
-import { getComparison, listComparisons } from './comparisonsApi.js';
+import { deleteComparison, getComparison, listComparisons } from './comparisonsApi.js';
 
 vi.mock('../../lib/api.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -30,4 +30,9 @@ it('gets one comparison with an encoded ID', async () => {
   apiRequest.mockResolvedValue({ data: { comparisonId: 'C 1', name: 'Pair' } });
   await expect(getComparison('C 1')).resolves.toEqual({ comparisonId: 'C 1', name: 'Pair' });
   expect(apiRequest).toHaveBeenCalledWith('/api/comparisons/C%201');
+});
+
+it('deletes one comparison with an encoded ID', async () => {
+  await deleteComparison('C 1');
+  expect(apiRequest).toHaveBeenCalledWith('/api/comparisons/C%201', { method: 'DELETE' });
 });

@@ -1,16 +1,5 @@
 import { AppError } from '../utils/AppError.js';
-
-function validId(value) {
-    return (
-        typeof value === 'string' &&
-        !!value.trim() &&
-        Buffer.byteLength(value, 'utf8') <= 1500 &&
-        !value.includes('/') &&
-        value !== '.' &&
-        value !== '..' &&
-        !/^__.*__$/.test(value)
-    );
-}
+import { isValidDocumentId } from '../utils/utils.js';
 
 export function validateComparison(req, _res, next) {
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
@@ -28,12 +17,15 @@ export function validateComparison(req, _res, next) {
             field: 'name',
             message: 'Enter a comparison name of 200 characters or fewer.',
         });
-    if (!validId(firstAnalysisId))
+    if (!isValidDocumentId(firstAnalysisId))
         details.push({
             field: 'firstAnalysisId',
             message: 'Choose the first analysis.',
         });
-    if (!validId(secondAnalysisId) || secondAnalysisId === firstAnalysisId)
+    if (
+        !isValidDocumentId(secondAnalysisId) ||
+        secondAnalysisId === firstAnalysisId
+    )
         details.push({
             field: 'secondAnalysisId',
             message: 'Choose a different second analysis.',

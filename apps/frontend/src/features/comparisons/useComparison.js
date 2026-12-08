@@ -11,26 +11,29 @@ const LOAD_ERROR_MESSAGE = 'We couldn’t load this comparison right now. Please
 
 // Loads one analysis through the normal product endpoints, which check ownership again.
 async function loadSide(analysisId) {
-  let product;
+  if (analysisId == null) return { status: 'unavailable' };
   try {
-    product = await getProduct(analysisId);
+    const product = await getProduct(analysisId);
+    if (product.archived === true || product.archivedAt != null) {
+      return { analysisId, status: 'unavailable' };
+    }
+    const dataset = await listReviews(analysisId);
+    if (dataset.status !== 'ready' || dataset.reviews.length === 0) {
+      return { analysisId, status: 'needsReviews', product, datasetStatus: dataset.status };
+    }
+    return {
+      analysisId,
+      status: 'ready',
+      product,
+      name: product.productName,
+      metrics: describeAnalysis(dataset.reviews),
+    };
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
       return { analysisId, status: 'unavailable' };
     }
     throw error;
   }
-  const dataset = await listReviews(analysisId);
-  if (dataset.status !== 'ready' || dataset.reviews.length === 0) {
-    return { analysisId, status: 'needsReviews', product, datasetStatus: dataset.status };
-  }
-  return {
-    analysisId,
-    status: 'ready',
-    product,
-    name: product.productName,
-    metrics: describeAnalysis(dataset.reviews),
-  };
 }
 
 async function loadComparison(comparisonId) {
