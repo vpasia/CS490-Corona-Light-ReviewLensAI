@@ -83,3 +83,47 @@ export async function createComparison(uid, input, db = getDb()) {
         secondAnalysisId,
     };
 }
+
+function toComparisonSummary(data) {
+    return {
+        comparisonId: data.comparisonId,
+        name: data.name,
+        firstAnalysisId: data.firstAnalysisId,
+        secondAnalysisId: data.secondAnalysisId,
+        createdAt:
+            typeof data.createdAt?.toDate === 'function'
+                ? data.createdAt.toDate().toISOString()
+                : null,
+    };
+}
+
+function toMillis(timestamp) {
+    return typeof timestamp?.toMillis === 'function' ? timestamp.toMillis() : 0;
+}
+
+export async function listComparisons(uid, db = getDb()) {
+    if (typeof uid !== 'string' || !uid.trim())
+        throw new AppError(401, 'UNAUTHENTICATED', 'Authentication required.');
+    const snapshot = await db
+        .collection('comparisons')
+        .where('userId', '==', uid)
+        .get();
+    return snapshot.docs
+        .map((doc) => doc.data())
+        .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt))
+        .map(toComparisonSummary);
+}
+
+export async function getComparison(uid, comparisonId, db = getDb()) {
+    if (typeof uid !== 'string' || !uid.trim())
+        throw new AppError(401, 'UNAUTHENTICATED', 'Authentication required.');
+    const snapshot = await db.collection('comparisons').doc(comparisonId).get();
+    const comparison = snapshot.data();
+    if (!snapshot.exists || comparison?.userId !== uid)
+        throw new AppError(
+            404,
+            'COMPARISON_NOT_FOUND',
+            'Comparison not found.'
+        );
+    return toComparisonSummary(comparison);
+}

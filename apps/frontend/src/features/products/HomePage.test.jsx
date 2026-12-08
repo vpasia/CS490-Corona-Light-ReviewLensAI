@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import HomePage from './HomePage.jsx';
-import { createComparison } from '../comparisons/comparisonsApi.js';
+import { createComparison, listComparisons } from '../comparisons/comparisonsApi.js';
 
 const shared = vi.hoisted(() => ({
   products: [],
@@ -17,12 +17,17 @@ vi.mock('./useSharedProducts.js', () => ({
   useSharedProducts: () => ({ ...shared, error: null, refresh: vi.fn(), retry: vi.fn() }),
 }));
 vi.mock('./AddProductForm.jsx', () => ({ default: () => <div>Add product form</div> }));
-vi.mock('../comparisons/comparisonsApi.js', () => ({ createComparison: vi.fn() }));
+vi.mock('../comparisons/comparisonsApi.js', () => ({
+  createComparison: vi.fn(),
+  listComparisons: vi.fn(),
+}));
 
 beforeEach(() => {
   shared.products = [];
   shared.status = 'ready';
   createComparison.mockReset();
+  listComparisons.mockReset();
+  listComparisons.mockResolvedValue([]);
 });
 
 it('explains that two analyses are needed before creating a comparison', () => {
@@ -79,4 +84,27 @@ it('confirms the saved comparison by name', async () => {
   await user.click(screen.getByRole('button', { name: 'Save comparison' }));
   expect(await screen.findByRole('status')).toHaveTextContent('Saved “Pair”.');
   expect(screen.queryByRole('dialog', { name: 'Create comparison' })).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Open comparison' })).toHaveAttribute(
+    'href',
+    '/comparisons/C1',
+  );
+  expect(listComparisons).toHaveBeenCalledTimes(2);
+});
+
+it('lists saved comparisons under the Comparisons heading', async () => {
+  shared.products = [
+    { productId: 'A', productName: 'Headphones', platform: 'amazon', amazonUrl: 'fake-a' },
+    { productId: 'B', productName: 'Speaker', platform: 'amazon', amazonUrl: 'fake-b' },
+  ];
+  listComparisons.mockResolvedValue([
+    { comparisonId: 'C1', name: 'Audio pair', firstAnalysisId: 'A', secondAnalysisId: 'B' },
+  ]);
+  render(
+    <MemoryRouter>
+      <HomePage />
+    </MemoryRouter>,
+  );
+  const link = await screen.findByRole('link', { name: /Audio pair/ });
+  expect(link).toHaveAttribute('href', '/comparisons/C1');
+  expect(link).toHaveTextContent('Headphones vs Speaker');
 });
