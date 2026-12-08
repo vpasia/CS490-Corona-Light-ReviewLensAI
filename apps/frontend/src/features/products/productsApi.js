@@ -43,10 +43,10 @@ export async function listIngestionRuns(productId) {
   return response?.data ?? [];
 }
 
-export async function importReviews(productId) {
+export async function importReviews(productId, { refresh = false } = {}) {
   const response = await apiRequest(
     `/api/products/${encodeURIComponent(productId)}/import-reviews`,
-    { method: 'POST' },
+    { method: 'POST', ...(refresh && { body: { refresh: true } }) },
   );
   return response?.data ?? null;
 }

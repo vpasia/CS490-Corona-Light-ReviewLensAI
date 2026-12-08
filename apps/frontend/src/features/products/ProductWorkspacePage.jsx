@@ -45,10 +45,16 @@ function ProductWorkspace({ productId }) {
   const [clearHistoryStatus, setClearHistoryStatus] = useState('idle');
   const [clearHistoryError, setClearHistoryError] = useState('');
 
+  const canRefresh =
+    Boolean(product?.privateDataset) ||
+    ['ready', 'expired'].includes(reviews.datasetStatus) ||
+    importer.refresh;
+
   async function handleImport() {
-    const succeeded = await importer.start();
+    const succeeded = await importer.start(canRefresh);
     ingestion.reload();
     if (succeeded) {
+      asker.reset();
       reviews.reload();
     }
   }
@@ -153,6 +159,8 @@ function ProductWorkspace({ productId }) {
 
       <ImportReviewsPanel
         status={importer.status}
+        canRefresh={canRefresh}
+        refreshing={importer.refresh}
         importedCount={importer.importedCount}
         reused={importer.reused}
         reviewCount={importer.reviewCount}
